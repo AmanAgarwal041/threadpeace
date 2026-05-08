@@ -23,12 +23,15 @@ jobs:
           cache: 'npm'
           cache-dependency-path: docs/package-lock.json
 
-      - name: Install dependencies
+      - name: Install docs dependencies
         working-directory: docs
         run: npm ci
 
-      - name: Build & deploy
+      - name: Build docs
         working-directory: docs
-        run: npm run deploy
+        run: npm run build
+
+      - name: Deploy to Cloudflare
+        run: npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

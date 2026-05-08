@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="./assets/header.svg" alt="threadpeace" height="88" />
+  <img src="https://raw.githubusercontent.com/AmanAgarwal041/threadpeace/5153acacf5d6420d1ec59d41b78cc07c1013fa12/assets/header.svg" alt="threadpeace" height="88" />
   <p>Move third-party scripts and heavy frontend logic off the main thread.<br/>One attribute change. One function call. Zero compromises.</p>
 
   [![npm](https://img.shields.io/npm/v/threadpeace?color=6366f1&labelColor=0a0a0b&label=npm)](https://www.npmjs.com/package/threadpeace)

@@ -6,4 +6,4 @@ routes = [
 ]
 
 [assets]
-directory = "./out"
+directory = "./docs/out"
