@@ -1,6 +1,6 @@
 {
   "name": "threadpeace",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Move third-party scripts and heavy computations off the main thread with minimal code changes",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -32,6 +32,7 @@
   ],
   "scripts": {
     "build": "rollup -c rollup.config.mjs",
+    "build:docs": "cd docs && npm ci && npm run build",
     "dev": "rollup -c rollup.config.mjs --watch",
     "test": "vitest run",
     "test:watch": "vitest",
