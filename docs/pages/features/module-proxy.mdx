@@ -1,0 +1,109 @@
+---
+title: Module Proxy
+description: Load an entire module into a worker and call its exports as tasks.
+---
+
+import { Callout } from 'nextra/components';
+
+# Module Proxy
+
+`module()` loads an entire ES module into a worker and returns a typed proxy. Every exported function becomes a task launcher that returns a `TaskHandle`.
+
+## Basic usage
+
+```ts
+import { module } from 'threadpeace';
+
+// analytics.ts — a regular module that does heavy work
+// export function generateReport(params: ReportParams): Report { ... }
+// export function exportToCsv(data: Row[]): string { ... }
+
+const analytics = await module<typeof import('./analytics')>('./analytics.js');
+
+// Each export is now a TaskHandle-returning function
+const report = await analytics.generateReport(params);
+```
+
+## With events
+
+```ts
+const analytics = await module<typeof import('./analytics')>('./analytics.js');
+
+analytics.generateReport(params)
+  .on('progress', (pct) => progressBar.set(pct))
+  .on('complete', (report) => showDashboard(report))
+  .on('error', (err) => handleError(err));
+```
+
+## Dedicated vs shared worker
+
+By default the module shares the task worker pool. Pass `dedicated: true` to run the module in its own persistent worker:
+
+```ts
+const db = await module<typeof import('./db-worker')>('./db-worker.js', {
+  dedicated: true,
+});
+
+// The db-worker always runs on the same thread — useful for
+// modules that maintain state between calls
+await db.connect();
+const rows = await db.query('SELECT * FROM users');
+await db.disconnect();
+```
+
+## TypeScript inference
+
+The proxy type is fully inferred from the module's exports:
+
+```ts
+// worker-module.ts
+export function add(a: number, b: number): number { return a + b; }
+export async function fetchData(url: string): Promise<string[]> { /* ... */ }
+
+// In your app:
+const worker = await module<typeof import('./worker-module')>('./worker-module.js');
+
+const sum = await worker.add(2, 3);
+//    ^^ TaskHandle<number>
+
+const data = await worker.fetchData('https://api.example.com/data');
+//    ^^ TaskHandle<string[]>
+```
+
+## ModuleProxy type
+
+```ts
+type ModuleProxy<T extends Record<string, (...args: unknown[]) => unknown>> = {
+  [K in keyof T]: T[K] extends (...args: infer A) => infer R
+    ? (...args: A) => TaskHandle<Awaited<R>>
+    : never;
+};
+```
+
+<Callout type="info">
+  Module functions must be self-contained within the module's scope. Imports from other modules work fine — the entire module graph is bundled by your build tool before being sent to the worker.
+</Callout>
+
+## Example: background image processing
+
+```ts
+// image-worker.ts
+export function resize(imageData: ImageData, maxDim: number): ImageData {
+  // CPU-bound — would block the main thread
+  const scale = Math.min(maxDim / imageData.width, maxDim / imageData.height);
+  const canvas = new OffscreenCanvas(
+    Math.round(imageData.width * scale),
+    Math.round(imageData.height * scale),
+  );
+  const ctx = canvas.getContext('2d')!;
+  // ... resize logic
+  return ctx.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+// app.ts
+const imageWorker = await module<typeof import('./image-worker')>('./image-worker.js', {
+  dedicated: true,
+});
+
+const resized = await imageWorker.resize(rawImageData, 800);
+```

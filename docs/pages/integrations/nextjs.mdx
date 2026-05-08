@@ -1,0 +1,231 @@
+---
+title: Next.js
+description: Full integration guide for Next.js App Router and Pages Router.
+---
+
+import { Callout, Tabs, Tab, Steps } from 'nextra/components';
+
+# Next.js Integration
+
+threadpeace ships a first-class Next.js integration in `threadpeace/next`:
+
+- `withThreadPeace` — wraps `next.config.js` to add required isolation headers
+- `ThreadPeaceScript` — server component that injects the bootstrap snippet
+- `useThreadPeace` — client hook for SPA-style initialization
+
+## Installation
+
+```bash
+npm install threadpeace
+```
+
+<Tabs items={['App Router', 'Pages Router', 'SPA (no SSR)']}>
+  <Tab>
+
+## App Router setup
+
+<Steps>
+
+### Wrap next.config.js
+
+```js filename="next.config.js"
+const { withThreadPeace } = require('threadpeace/next');
+
+module.exports = withThreadPeace(
+  {
+    // your existing Next.js config
+  },
+  {
+    forward: ['dataLayer', 'gtag', 'fbq'],
+    debug: process.env.NODE_ENV === 'development',
+  },
+);
+```
+
+This adds `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` headers, enabling `SharedArrayBuffer` and the faster Atomics communication channel.
+
+### Add ThreadPeaceScript to layout
+
+```tsx filename="app/layout.tsx"
+import { ThreadPeaceScript } from 'threadpeace/next';
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <head>
+        <ThreadPeaceScript
+          forward={['dataLayer', 'gtag', 'fbq']}
+          debug={process.env.NODE_ENV === 'development'}
+        />
+        {/* Third-party scripts — just change the type */}
+        <script
+          type="threadpeace"
+          src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"
+        />
+        <script type="threadpeace" dangerouslySetInnerHTML={{ __html: `
+          window.dataLayer = window.dataLayer || [];
+          function gtag(){ dataLayer.push(arguments); }
+          gtag('js', new Date());
+          gtag('config', 'G-XXXX');
+        ` }} />
+      </head>
+      <body>{children}</body>
+    </html>
+  );
+}
+```
+
+### Use offload() in a Client Component
+
+```tsx filename="app/page.tsx"
+'use client';
+import { init, offload, task } from 'threadpeace';
+
+// init() is idempotent — safe to call in multiple components
+init({ pool: { min: 1, max: 4 } });
+
+const processData = offload((rows: number[]) =>
+  rows.reduce((acc, n) => acc + n * n, 0)
+);
+
+export default function Page() {
+  const handleClick = async () => {
+    const result = await processData(largeArray);
+    console.log(result);
+  };
+  return <button onClick={handleClick}>Process off-thread</button>;
+}
+```
+
+</Steps>
+
+  </Tab>
+  <Tab>
+
+## Pages Router setup
+
+<Steps>
+
+### Wrap next.config.js
+
+Same as App Router — wrap with `withThreadPeace`.
+
+### Add ThreadPeaceScript to _document.tsx
+
+```tsx filename="pages/_document.tsx"
+import { Html, Head, Main, NextScript } from 'next/document';
+import { ThreadPeaceScript } from 'threadpeace/next';
+
+export default function Document() {
+  return (
+    <Html lang="en">
+      <Head>
+        <ThreadPeaceScript forward={['dataLayer', 'gtag']} />
+        <script
+          type="threadpeace"
+          src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"
+        />
+      </Head>
+      <body>
+        <Main />
+        <NextScript />
+      </body>
+    </Html>
+  );
+}
+```
+
+### Initialize in _app.tsx
+
+```tsx filename="pages/_app.tsx"
+import type { AppProps } from 'next/app';
+import { useThreadPeace } from 'threadpeace/next';
+
+export default function App({ Component, pageProps }: AppProps) {
+  useThreadPeace({
+    pool: { min: 1, max: 4 },
+    forward: ['dataLayer', 'gtag'],
+  });
+  return <Component {...pageProps} />;
+}
+```
+
+</Steps>
+
+  </Tab>
+  <Tab>
+
+## SPA / client-only
+
+When you can't or don't want to inject a server-rendered snippet, use `useThreadPeace` in your root component:
+
+```tsx filename="providers.tsx"
+'use client';
+import { useThreadPeace } from 'threadpeace/next';
+
+export function Providers({ children }: { children: React.ReactNode }) {
+  useThreadPeace({
+    pool: { min: 1, max: 4 },
+    forward: ['dataLayer', 'gtag', 'fbq'],
+    debug: process.env.NODE_ENV === 'development',
+  });
+  return <>{children}</>;
+}
+```
+
+```tsx filename="app/layout.tsx"
+import { Providers } from './providers';
+
+export default function RootLayout({ children }) {
+  return (
+    <html>
+      <body>
+        <Providers>{children}</Providers>
+      </body>
+    </html>
+  );
+}
+```
+
+<Callout type="warning">
+  The `useThreadPeace` hook guards against React Strict Mode double-invocation. `init()` itself is also idempotent, so multiple render passes are safe.
+</Callout>
+
+  </Tab>
+</Tabs>
+
+---
+
+## Debug overlay in development
+
+```tsx filename="app/page.tsx"
+'use client';
+import { useEffect, useRef } from 'react';
+import { mountDebugOverlay } from 'threadpeace';
+import type { OverlayHandle } from 'threadpeace';
+
+export default function Page() {
+  const overlayRef = useRef<OverlayHandle | null>(null);
+
+  useEffect(() => {
+    if (process.env.NODE_ENV !== 'development') return;
+    overlayRef.current = mountDebugOverlay({
+      position: 'bottom-right',
+      keyboard: 'Alt+D',
+    });
+    return () => overlayRef.current?.teardown();
+  }, []);
+
+  return <main>{/* ... */}</main>;
+}
+```
+
+---
+
+## Package exports
+
+| Import path | Contents |
+|---|---|
+| `threadpeace` | `init`, `offload`, `task`, `module`, `debugBus`, `getPoolStats`, `mountDebugOverlay` |
+| `threadpeace/next` | `withThreadPeace`, `ThreadPeaceScript`, `useThreadPeace` |
+| `threadpeace/snippet` | `getSnippet`, `injectSnippet` |

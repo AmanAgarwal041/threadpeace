@@ -1,0 +1,99 @@
+---
+title: Worker Pool
+description: Understand how the worker pool manages concurrency, idle timeouts, and dispatch strategies.
+---
+
+import { Callout } from 'nextra/components';
+
+# Worker Pool
+
+threadpeace manages a shared pool of Web Workers for `offload()` and `task()` calls. Understanding the pool helps you tune performance for your workload.
+
+## How acquire/release works
+
+```
+task() or offload() called
+        │
+        ▼
+  Idle worker available?
+  ├── Yes → acquire it
+  └── No → workers.length < max?
+            ├── Yes → spawn new worker, acquire it
+            └── No → queue the task (emits task:queue)
+                      └── wait until a worker is released
+```
+
+When a task completes (or errors or is cancelled), the worker is released back to the pool. If there are queued tasks, the worker is handed directly to the next one.
+
+## Configuration
+
+```ts
+init({
+  pool: {
+    min: 1,           // workers kept alive permanently
+    max: 4,           // hard ceiling — tasks queue above this
+    idleTimeout: 30_000,  // ms before an over-min worker auto-terminates
+    strategy: 'least-busy',
+  },
+});
+```
+
+## Dispatch strategies
+
+### `least-busy` (default)
+
+Picks the idle worker with the fewest active tasks. Keeps your CPU utilization balanced across mixed workloads.
+
+### `round-robin`
+
+Distributes tasks evenly across idle workers in order. Best when all tasks are similar in duration.
+
+### `lifo`
+
+Always picks the most recently used idle worker. Maximizes V8 JIT warm-up and cache reuse when consecutive tasks access similar data.
+
+## Monitoring pool health
+
+```ts
+import { getPoolStats } from 'threadpeace';
+
+const stats = getPoolStats();
+// { total: 3, idle: 1, busy: 2, queued: 5 }
+```
+
+If `queued` is frequently non-zero, increase `pool.max` or reduce task duration.
+
+## Observing lifecycle events
+
+```ts
+import { debugBus } from 'threadpeace';
+
+debugBus.on('worker:spawn',     (e) => console.log('New worker:', e.workerId));
+debugBus.on('worker:terminate', (e) => console.log('Worker gone:', e.workerId));
+debugBus.on('task:queue',       (e) => console.log('Task queued:', e.taskId));
+debugBus.on('task:complete',    (e) => console.log(`Task done in ${e.durationMs}ms`));
+```
+
+## drain()
+
+Wait for all in-flight tasks to complete and then terminate all workers:
+
+```ts
+import { drain } from 'threadpeace';
+
+// In a test teardown or server shutdown:
+await drain();
+```
+
+<Callout type="warning">
+  After `drain()`, new `offload()` or `task()` calls will start fresh workers. Calling `drain()` in production during a busy period will queue all new tasks until the drain completes.
+</Callout>
+
+## Sizing recommendations
+
+| Workload | `min` | `max` | Strategy |
+|---|---|---|---|
+| Analytics tracking (light) | 1 | 2 | `least-busy` |
+| Data processing (CPU-bound) | 1 | `navigator.hardwareConcurrency` | `least-busy` |
+| Real-time tasks (latency sensitive) | 2 | 4 | `lifo` |
+| Batch processing (many small tasks) | 2 | 8 | `round-robin` |

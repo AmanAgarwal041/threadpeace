@@ -1,0 +1,98 @@
+---
+title: Comparison
+description: How threadpeace compares to Partytown, Comlink, workerize, and workerpool.
+---
+
+import { ComparisonTable } from '../components/ComparisonTable';
+import { Callout } from 'nextra/components';
+
+# Comparison
+
+threadpeace is the only library that solves **both** problems — offloading third-party scripts *and* your own code — with a unified pool, events, and debug tooling.
+
+## Feature matrix
+
+<ComparisonTable />
+
+---
+
+## vs Partytown
+
+[Partytown](https://partytown.qwik.dev/) is the closest prior art. It pioneered the idea of running third-party scripts in a worker with a synchronous DOM proxy.
+
+| | Partytown | threadpeace |
+|---|---|---|
+| **Third-party scripts** | ✓ Core use case | ✓ Full support |
+| **Your own code** | ✗ Not supported | ✓ `offload()` / `task()` |
+| **Worker pool** | Single shared worker | Min/max pool with strategies |
+| **Progress events** | ✗ | ✓ `.on('progress', ...)` |
+| **Cancellation** | ✗ | ✓ `.cancel()` |
+| **Setup** | Requires service worker or server config | Snippet in `<head>` — no server changes |
+| **Debug tooling** | ✗ | ✓ Live overlay + typed event bus |
+| **Framework integration** | Qwik-native, community Next.js | Official Next.js adapter |
+
+<Callout type="info">
+  If you only need to offload third-party analytics scripts and nothing else, Partytown is a solid choice.
+  threadpeace is the better fit when you also have CPU-heavy frontend logic, need progress callbacks,
+  or want built-in debugging.
+</Callout>
+
+---
+
+## vs Comlink
+
+[Comlink](https://github.com/GoogleChromeLabs/comlink) (by Google Chrome Labs) is a small proxy library that makes calling worker functions feel like calling async functions.
+
+| | Comlink | threadpeace |
+|---|---|---|
+| **Core idea** | Transparent RPC over a single Worker | Pooled workers + typed events |
+| **Script offloading** | ✗ | ✓ |
+| **Worker management** | Bring your own worker file | Auto pool — no worker files needed |
+| **Progress events** | ✗ | ✓ |
+| **Cancellation** | ✗ | ✓ |
+| **Bundle size** | ~2 KB | ~15 KB |
+
+**When to use Comlink:** You need a lightweight RPC bridge to a manually managed worker. No pooling, progress, or script offloading needed.
+
+**When to use threadpeace:** You want a batteries-included solution — pool management, events, cancellation, and script offloading — without managing worker files yourself.
+
+---
+
+## vs workerize
+
+[workerize](https://github.com/developit/workerize) is a Webpack plugin + tiny runtime that moves a module into a worker automatically at build time.
+
+| | workerize | threadpeace |
+|---|---|---|
+| **Mechanism** | Webpack transform at build time | Runtime — no build plugin needed |
+| **Worker pool** | ✗ One worker per module | ✓ Shared pool |
+| **Script offloading** | ✗ | ✓ |
+| **Progress / cancel** | ✗ | ✓ |
+| **Works without bundler** | ✗ | ✓ |
+
+---
+
+## vs workerpool
+
+[workerpool](https://github.com/josdejong/workerpool) is a mature Node.js + browser worker pool library.
+
+| | workerpool | threadpeace |
+|---|---|---|
+| **Script offloading** | ✗ | ✓ |
+| **TypeScript generics** | Partial | ✓ Full inference |
+| **Progress events** | ✓ | ✓ |
+| **Cancellation** | ✓ | ✓ |
+| **Debug overlay** | ✗ | ✓ |
+| **Runtime dependencies** | ✓ Has deps | ✓ Zero deps |
+| **Primary target** | Node.js + browser | Browser-first |
+
+workerpool is excellent for Node.js environments (child processes, worker threads). threadpeace is designed specifically for the browser, with script offloading and a DOM proxy that Node.js doesn't need.
+
+---
+
+## Summary
+
+- **Just analytics scripts?** → Partytown or threadpeace both work.
+- **Just function RPC to one worker?** → Comlink is smaller.
+- **Node.js worker threads?** → workerpool.
+- **Everything in one — scripts, functions, pool, progress, cancel, debug?** → threadpeace.

@@ -1,0 +1,8 @@
+{
+  "script-offloading": "Script Offloading",
+  "function-offloading": "Function Offloading",
+  "task-events": "Task Events",
+  "progress-cancellation": "Progress & Cancellation",
+  "module-proxy": "Module Proxy",
+  "worker-pool": "Worker Pool"
+}

@@ -1,0 +1,118 @@
+---
+title: Function Offloading
+description: Run any self-contained function in a pooled worker with offload().
+---
+
+import { Callout } from 'nextra/components';
+
+# Function Offloading
+
+`offload()` wraps a function so every call to it runs in a pooled worker. The function source is serialized **once** at wrap time and reused across all invocations — no per-call serialization overhead.
+
+## Basic usage
+
+```ts
+import { init, offload } from 'threadpeace';
+
+init({ pool: { min: 1, max: 4 } });
+
+const processRows = offload(async (rows: number[]): Promise<number> => {
+  return rows.reduce((acc, n) => acc + n * n, 0);
+});
+
+// Every call runs in a worker — same interface as the original function
+const result = await processRows(myLargeArray);
+```
+
+## The self-contained rule
+
+The wrapped function is serialized via `.toString()` and sent to a worker. This means it **cannot** access variables from the surrounding scope.
+
+```ts
+// ✗ WRONG — `multiplier` is a closure reference, unavailable in the worker
+const multiplier = 2;
+const double = offload((x: number) => x * multiplier); // TypeError in DEV mode
+
+// ✓ CORRECT — all data comes from arguments
+const double = offload((x: number, factor: number) => x * factor);
+await double(5, 2); // 10
+```
+
+<Callout type="info">
+  In `debug` mode, threadpeace detects closure references at call time and throws a descriptive `TypeError` with the variable name. In production the check is skipped for performance.
+</Callout>
+
+## Passing large data
+
+Arguments are structured-cloned (transferred via `postMessage`). For very large `ArrayBuffer` or `TypedArray` data, use `Transferable` objects to move the buffer without copying:
+
+```ts
+const analyze = offload((buf: ArrayBuffer) => {
+  const view = new Float32Array(buf);
+  return view.reduce((acc, v) => acc + v, 0);
+});
+
+const buffer = new Float32Array(1_000_000).buffer;
+// Note: buffer is transferred (zero-copy), not cloned
+const sum = await analyze(buffer);
+```
+
+## Concurrency
+
+Multiple `offload()` calls dispatch to different pool workers concurrently. The pool expands up to `max` workers and queues tasks when all workers are busy.
+
+```ts
+const crunch = offload((n: number) => {
+  let x = 0;
+  for (let i = 0; i < n; i++) x += Math.sqrt(i);
+  return x;
+});
+
+// All three run in parallel (up to pool.max workers)
+const [a, b, c] = await Promise.all([
+  crunch(1_000_000),
+  crunch(2_000_000),
+  crunch(500_000),
+]);
+```
+
+## TypeScript support
+
+Return types and argument types are fully inferred:
+
+```ts
+const parse = offload((json: string): { name: string; age: number } => {
+  return JSON.parse(json);
+});
+
+const data = await parse('{"name":"Alice","age":30}');
+//    ^^ typed as { name: string; age: number }
+```
+
+## Error handling
+
+Worker errors propagate as standard rejected Promises:
+
+```ts
+const risky = offload((x: number) => {
+  if (x < 0) throw new Error('Must be positive');
+  return Math.sqrt(x);
+});
+
+try {
+  const result = await risky(-1);
+} catch (err) {
+  // err is a WorkerError with taskId and workerId attached
+  console.error(err.message); // 'Must be positive'
+}
+```
+
+## When to use `offload()` vs `task()`
+
+| Use case | Recommended |
+|---|---|
+| Simple call-and-await pattern | `offload()` |
+| Need progress updates | `task()` |
+| Need cancellation | `task()` |
+| Recurring computation (call many times) | `offload()` — serializes once |
+| One-off computation | Either |

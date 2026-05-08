@@ -1,0 +1,162 @@
+---
+title: Task Events
+description: React to progress, completion, and errors with an EventEmitter + Promise API.
+---
+
+import { Callout } from 'nextra/components';
+
+# Task Events
+
+`task()` returns a `TaskHandle` — an object that is both an **EventEmitter** and a **Promise**. You can listen for real-time events, await the result, or do both simultaneously.
+
+## Starting a task
+
+```ts
+import { task } from 'threadpeace';
+
+const handle = task(
+  (count: number) => {
+    let sum = 0;
+    for (let i = 0; i < count; i++) {
+      sum += i;
+      report(i / count); // send progress (0.0 → 1.0)
+    }
+    return sum;
+  },
+  [1_000_000],
+);
+```
+
+## Listening to events
+
+Chain `.on()` calls directly on the handle:
+
+```ts
+handle
+  .on('progress', (pct) => {
+    progressBar.style.width = `${pct * 100}%`;
+  })
+  .on('complete', (result) => {
+    console.log('Done:', result);
+    showResult(result);
+  })
+  .on('error', (err) => {
+    console.error('Task failed:', err.message);
+  });
+```
+
+## Awaiting as a Promise
+
+`TaskHandle` implements `PromiseLike<T>`, so you can `await` it directly:
+
+```ts
+try {
+  const result = await task(heavyFn, [data]);
+  console.log(result);
+} catch (err) {
+  console.error(err);
+}
+```
+
+## Mixing events and await
+
+Both patterns work together on the same handle:
+
+```ts
+const handle = task(processData, [input])
+  .on('progress', (pct) => updateUI(pct));
+
+// Also await the final result
+const result = await handle;
+```
+
+## Removing a listener
+
+```ts
+function onProgress(pct: number) {
+  progressBar.set(pct);
+}
+
+handle.on('progress', onProgress);
+// Later:
+handle.off('progress', onProgress);
+```
+
+## Event reference
+
+| Event | Signature | When |
+|---|---|---|
+| `progress` | `(pct: number, payload?: unknown) => void` | Worker called `report()` |
+| `complete` | `(result: T) => void` | Task returned successfully |
+| `error` | `(err: Error) => void` | Task threw an error |
+
+## Sending progress from inside a task
+
+Use the injected `report()` function inside any task or offloaded function:
+
+```ts
+import { task } from 'threadpeace';
+
+const handle = task((items: string[]) => {
+  const results: string[] = [];
+  for (let i = 0; i < items.length; i++) {
+    results.push(processItem(items[i]));
+    report(i / items.length);          // built-in — no import needed
+    report(i / items.length, items[i]); // optional payload on second arg
+  }
+  return results;
+}, [myItems]);
+```
+
+`report()` is injected into the worker scope automatically — you don't need to import it inside the function body.
+
+<Callout type="info">
+  `report()` is a fire-and-forget call — it never blocks the worker. Progress events may be batched if they arrive faster than the main thread can process them.
+</Callout>
+
+## React example
+
+```tsx
+'use client';
+import { useRef, useState } from 'react';
+import { task } from 'threadpeace';
+
+export function Processor() {
+  const [progress, setProgress] = useState(0);
+  const [status, setStatus] = useState<string>('idle');
+  const handleRef = useRef<ReturnType<typeof task> | null>(null);
+
+  function start() {
+    setProgress(0);
+    setStatus('running');
+
+    handleRef.current = task(
+      (n: number) => {
+        for (let i = 0; i < n; i++) {
+          // ... heavy work
+          report(i / n);
+        }
+        return { steps: n };
+      },
+      [10_000],
+    )
+      .on('progress', (pct) => setProgress(Math.round(pct * 100)))
+      .on('complete', (r) => setStatus(`done — ${r.steps} steps`))
+      .on('error', (e) => setStatus(`error: ${e.message}`));
+  }
+
+  function cancel() {
+    handleRef.current?.cancel();
+    setStatus('cancelled');
+  }
+
+  return (
+    <div>
+      <button onClick={start}>Start</button>
+      <button onClick={cancel}>Cancel</button>
+      <progress value={progress} max={100} />
+      <p>{status}</p>
+    </div>
+  );
+}
+```

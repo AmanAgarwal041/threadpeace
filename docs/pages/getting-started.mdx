@@ -1,0 +1,187 @@
+---
+title: Getting Started
+description: Install threadpeace and move your first script or function off the main thread in minutes.
+---
+
+import { Callout, Steps, Tabs, Tab } from 'nextra/components';
+
+# Getting Started
+
+threadpeace moves both third-party scripts and your own heavy logic off the main thread with minimal changes to your code.
+
+## Installation
+
+```bash npm2yarn
+npm install threadpeace
+```
+
+<Callout type="info">
+  threadpeace requires a browser with Web Worker support (all modern browsers) and Node.js 18+ for SSR/build tooling.
+</Callout>
+
+---
+
+## Choose your path
+
+<Tabs items={['Script offloading', 'Function offloading', 'Next.js']}>
+  <Tab>
+
+### Move a third-party script off the main thread
+
+**Step 1 — Add the bootstrap snippet to `<head>`**
+
+The snippet queues scripts before the worker is ready and installs stubs for forwarded globals like `dataLayer` and `gtag`.
+
+```html
+<head>
+  <!-- Add this before any type="threadpeace" scripts -->
+  <script>
+    /* threadpeace snippet — copy from threadpeace/snippet */
+  </script>
+</head>
+```
+
+Or use the helper in JavaScript:
+
+```js
+import { injectSnippet } from 'threadpeace/snippet';
+injectSnippet({ forward: ['dataLayer', 'gtag', 'fbq'] });
+```
+
+**Step 2 — Change `type` on your scripts**
+
+```html
+<!-- Before -->
+<script src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"></script>
+
+<!-- After — just change the type attribute -->
+<script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"></script>
+
+<!-- Inline scripts work too -->
+<script type="threadpeace">
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){ dataLayer.push(arguments); }
+  gtag('js', new Date());
+  gtag('config', 'G-XXXX');
+</script>
+```
+
+That's it — GTM, GA, Amplitude, TikTok Pixel, and most other analytics scripts work with just this change.
+
+  </Tab>
+  <Tab>
+
+### Offload a heavy function to a worker
+
+**Step 1 — Initialize the pool**
+
+```ts
+// main.ts — run once before any offload() calls
+import { init } from 'threadpeace';
+
+init({
+  pool: { min: 1, max: 4 },
+  debug: import.meta.env.DEV,
+});
+```
+
+**Step 2 — Wrap your function with `offload()`**
+
+```ts
+import { offload } from 'threadpeace';
+
+// Before: runs on main thread, blocks UI
+async function processRows(rows: number[]): Promise<number> {
+  return rows.reduce((acc, n) => acc + n * n, 0);
+}
+
+// After: exact same function body, runs in a worker
+const processRows = offload(async (rows: number[]): Promise<number> => {
+  return rows.reduce((acc, n) => acc + n * n, 0);
+});
+```
+
+**Step 3 — Call it exactly like before**
+
+```ts
+// Same call site — no changes needed
+const result = await processRows(myLargeArray);
+console.log(result); // 42
+```
+
+<Callout type="warning">
+  The function passed to `offload()` must be **self-contained** — it cannot reference variables from the outer scope. Use the function's arguments to pass in any data it needs.
+</Callout>
+
+  </Tab>
+  <Tab>
+
+### Next.js App Router setup
+
+**Step 1 — Install**
+
+```bash
+npm install threadpeace
+```
+
+**Step 2 — Wrap `next.config.js`**
+
+```js filename="next.config.js"
+const { withThreadPeace } = require('threadpeace/next');
+
+module.exports = withThreadPeace(
+  { /* your existing next config */ },
+  { forward: ['dataLayer', 'gtag', 'fbq'], debug: process.env.NODE_ENV === 'development' }
+);
+```
+
+This automatically adds the `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy` headers needed for `SharedArrayBuffer` / Atomics.
+
+**Step 3 — Add the bootstrap script to layout**
+
+```tsx filename="app/layout.tsx"
+import { ThreadPeaceScript } from 'threadpeace/next';
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <head>
+        <ThreadPeaceScript forward={['dataLayer', 'gtag', 'fbq']} />
+        <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX" />
+      </head>
+      <body>{children}</body>
+    </html>
+  );
+}
+```
+
+**Step 4 — Use `offload()` in a Client Component**
+
+```tsx filename="app/page.tsx"
+'use client';
+import { init, offload } from 'threadpeace';
+
+init({ pool: { min: 1, max: 4 } });
+
+const processData = offload((data: number[]) => data.reduce((a, b) => a + b, 0));
+
+export default function Page() {
+  const handleClick = async () => {
+    const result = await processData([1, 2, 3, 4, 5]);
+    console.log(result); // 15
+  };
+  return <button onClick={handleClick}>Process off-thread</button>;
+}
+```
+
+  </Tab>
+</Tabs>
+
+---
+
+## Next steps
+
+- **[Configuration](/configuration)** — Full reference for `init()` options
+- **[Script Offloading](/features/script-offloading)** — GTM, CORS proxy, `loadOnMainThread` escape hatch
+- **[Task Events](/features/task-events)** — Progress reporting, cancellation
+- **[Debug Overlay](/debug/overlay)** — Visual worker monitoring panel

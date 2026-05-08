@@ -1,0 +1,124 @@
+---
+title: Debug API
+description: debugBus, getPoolStats, mountDebugOverlay — observe and inspect the worker pool.
+---
+
+# Debug API
+
+Three exports for observing and debugging the worker pool.
+
+---
+
+## `debugBus`
+
+A typed event bus that emits every worker and task lifecycle event.
+
+```ts
+import { debugBus } from 'threadpeace';
+
+// Subscribe — returns an unsubscribe function
+const unsub = debugBus.on('task:complete', (e) => {
+  console.log(`Task ${e.taskId} finished in ${e.durationMs}ms`);
+});
+
+// Unsubscribe
+unsub();
+```
+
+### Event types
+
+| Event | Payload fields | When |
+|---|---|---|
+| `'worker:spawn'` | `workerId` | New worker created |
+| `'worker:acquire'` | `workerId, taskId` | Worker picked up a task |
+| `'worker:release'` | `workerId` | Worker returned to idle |
+| `'worker:terminate'` | `workerId` | Worker terminated (idle timeout or drain) |
+| `'task:queue'` | `taskId` | Task waiting — all workers busy |
+| `'task:run'` | `taskId, workerId` | Task started in a worker |
+| `'task:progress'` | `taskId, pct, payload?` | Worker called `report()` |
+| `'task:complete'` | `taskId, workerId, durationMs` | Task completed successfully |
+| `'task:error'` | `taskId, workerId, message` | Task threw an error |
+| `'task:cancel'` | `taskId` | `handle.cancel()` was called |
+
+### API
+
+```ts
+const debugBus: {
+  on<T extends DebugEventType>(type: T, listener: Listener<T>): () => void;
+  off<T extends DebugEventType>(type: T, listener: Listener<T>): void;
+  emit(event: DebugEvent): void;
+  clear(): void;  // remove all listeners (used in tests)
+}
+```
+
+`on()` returns an unsubscribe function — no need to keep a reference to the listener to clean up.
+
+---
+
+## `getPoolStats()`
+
+Snapshot the current pool state.
+
+```ts
+function getPoolStats(): PoolStats
+
+interface PoolStats {
+  total:  number;  // total workers alive
+  idle:   number;  // workers with no in-flight tasks
+  busy:   number;  // workers with at least one in-flight task
+  queued: number;  // tasks waiting for a free worker
+}
+```
+
+```ts
+import { getPoolStats } from 'threadpeace';
+
+setInterval(() => {
+  const { total, idle, busy, queued } = getPoolStats();
+  console.log(`Pool: ${busy}/${total} busy, ${queued} queued`);
+}, 1000);
+```
+
+Returns `{ total: 0, idle: 0, busy: 0, queued: 0 }` if the pool hasn't been initialized yet.
+
+---
+
+## `mountDebugOverlay(options?)`
+
+Mounts a floating debug panel in the browser DOM showing live pool stats and a log of recent task events.
+
+```ts
+function mountDebugOverlay(options?: OverlayOptions): OverlayHandle
+
+interface OverlayOptions {
+  position?:    'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
+  maxEvents?:   number;          // rows shown. Default: 10
+  defaultOpen?: boolean;         // start expanded. Default: true
+  keyboard?:    string | false;  // e.g. 'Alt+D'. Default: false
+}
+
+interface OverlayHandle {
+  open():     void;
+  close():    void;
+  toggle():   void;
+  teardown(): void;
+}
+```
+
+```ts
+import { mountDebugOverlay } from 'threadpeace';
+
+const overlay = mountDebugOverlay({
+  position: 'bottom-right',
+  maxEvents: 15,
+  keyboard: 'Alt+D',
+});
+
+// Programmatic control
+overlay.toggle();
+overlay.teardown(); // removes from DOM and cleans up listeners
+```
+
+The overlay is safe to call outside a browser — when `document` is undefined it returns a no-op handle and logs a warning.
+
+See [Debug Overlay](/debug/overlay) for the full visual guide.

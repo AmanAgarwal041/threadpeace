@@ -1,0 +1,79 @@
+---
+title: module()
+description: Load an ES module into a worker and call its exports as TaskHandle-returning functions.
+---
+
+# `module(path, options?)`
+
+Dynamically loads an ES module into a worker and returns a proxy object where every exported function becomes a task launcher.
+
+```ts
+function module<T extends Record<string, (...args: unknown[]) => unknown>>(
+  path:     string,
+  options?: { dedicated?: boolean },
+): Promise<ModuleProxy<T>>
+
+type ModuleProxy<T> = {
+  [K in keyof T]: T[K] extends (...args: infer A) => infer R
+    ? (...args: A) => TaskHandle<Awaited<R>>
+    : never;
+}
+```
+
+## Parameters
+
+| Param | Type | Description |
+|---|---|---|
+| `path` | `string` | Module path — resolved like `import()`. |
+| `options.dedicated` | `boolean` · `false` | Run in a private persistent worker instead of the shared pool. |
+
+## Returns
+
+`Promise<ModuleProxy<T>>`
+
+## Example
+
+```ts
+// analytics-worker.ts
+export function generateReport(params: ReportParams): Report {
+  // ... heavy computation
+}
+export function exportCsv(rows: Row[]): string {
+  return rows.map((r) => Object.values(r).join(',')).join('\n');
+}
+
+// app.ts
+import { module } from 'threadpeace';
+
+const analytics = await module<typeof import('./analytics-worker')>(
+  './analytics-worker.js',
+);
+
+// Fully typed — returns TaskHandle<Report>
+const report = await analytics.generateReport({ from: '2024-01-01', to: '2024-12-31' });
+
+// With events
+analytics.exportCsv(rows)
+  .on('progress', (pct) => showProgress(pct))
+  .on('complete', (csv) => download(csv));
+```
+
+## Dedicated worker
+
+Use a dedicated worker for modules that maintain connection state or in-memory caches:
+
+```ts
+const db = await module<typeof import('./db-worker')>('./db-worker.js', {
+  dedicated: true,
+});
+
+// All calls go to the same worker — shared state is preserved
+await db.connect('postgres://...');
+const users = await db.query('SELECT * FROM users');
+await db.disconnect();
+```
+
+## See also
+
+- [TaskHandle](/reference/task-handle) — The return type of each proxied function call
+- [Module Proxy feature guide](/features/module-proxy)

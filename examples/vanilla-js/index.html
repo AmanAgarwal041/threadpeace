@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>threadpeace — vanilla JS demo</title>
+
+  <!--
+    Step 1: Inject the threadpeace bootstrap snippet before any type="threadpeace" scripts.
+    In production use getSnippet() server-side or injectSnippet() from JS.
+    Here we call injectSnippet() inline so this file stays self-contained.
+  -->
+  <script type="module">
+    import { injectSnippet } from '../../dist/snippet.mjs';
+    injectSnippet({ forward: ['dataLayer', 'gtag', 'fbq'] });
+  </script>
+
+  <!-- Step 2: Add type="threadpeace" — the only change needed to offload a script -->
+  <script type="threadpeace">
+    window.dataLayer = window.dataLayer || [];
+    function gtag() { dataLayer.push(arguments); }
+    gtag('js', new Date());
+    gtag('config', 'G-XXXXXXXXXXXX');
+  </script>
+</head>
+<body>
+  <h1>threadpeace demos</h1>
+
+  <section>
+    <h2>offload() — single heavy computation</h2>
+    <button id="btn-offload">Run off-thread</button>
+    <pre id="offload-output">idle</pre>
+  </section>
+
+  <section>
+    <h2>task() — long job with progress</h2>
+    <button id="btn-task">Start task</button>
+    <button id="btn-cancel" disabled>Cancel</button>
+    <progress id="task-progress" value="0" max="100" style="width:300px;display:block"></progress>
+    <pre id="task-output">idle</pre>
+  </section>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

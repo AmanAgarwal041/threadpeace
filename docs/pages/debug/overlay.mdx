@@ -1,0 +1,107 @@
+---
+title: Debug Overlay
+description: A live in-browser panel showing pool stats and task events — zero config.
+---
+
+import { Callout } from 'nextra/components';
+
+# Debug Overlay
+
+`mountDebugOverlay()` adds a floating panel to your page showing real-time pool stats and a log of recent task/worker events.
+
+## Mounting
+
+```ts
+import { mountDebugOverlay } from 'threadpeace';
+
+const overlay = mountDebugOverlay({
+  position: 'bottom-right',   // where to place the panel
+  maxEvents: 15,              // how many log rows to show
+  keyboard: 'Alt+D',          // keyboard shortcut to toggle
+  defaultOpen: true,          // start expanded
+});
+```
+
+## Panel layout
+
+The panel shows two sections:
+
+**Stats bar** — live counts updated every 500 ms and on every event:
+```
+workers: 3   idle: 1   busy: 2   queued: 0
+```
+
+**Event log** — most recent events, newest at top:
+```
+14:23:01  worker:acquire      worker=a1b2c3d4 task=e5f6g7h8
+14:23:01  task:run            id=e5f6g7h8 on=a1b2c3d4
+14:23:02  task:progress       id=e5f6g7h8 75%
+14:23:02  task:complete       id=e5f6g7h8 342ms
+14:23:02  worker:release      id=a1b2c3d4
+```
+
+## Controlling the panel
+
+```ts
+overlay.open();     // expand the panel body
+overlay.close();    // collapse to just the header bar
+overlay.toggle();   // flip between open/collapsed
+overlay.teardown(); // remove from DOM and clean up all listeners
+```
+
+The `[−]` / `[+]` button on the panel header is always clickable regardless of CSS pointer-events settings.
+
+## Keyboard shortcut
+
+Any modifier combination in `'Key'` format:
+
+```ts
+mountDebugOverlay({ keyboard: 'Alt+D' });       // Alt+D
+mountDebugOverlay({ keyboard: 'Shift+Alt+T' }); // Shift+Alt+T
+mountDebugOverlay({ keyboard: false });         // disabled
+```
+
+## React integration
+
+```tsx
+'use client';
+import { useEffect, useRef } from 'react';
+import { mountDebugOverlay } from 'threadpeace';
+import type { OverlayHandle } from 'threadpeace';
+
+export function DevTools() {
+  const overlayRef = useRef<OverlayHandle | null>(null);
+
+  useEffect(() => {
+    overlayRef.current = mountDebugOverlay({
+      position: 'bottom-right',
+      keyboard: 'Alt+D',
+    });
+    return () => overlayRef.current?.teardown();
+  }, []);
+
+  return (
+    <button onClick={() => overlayRef.current?.toggle()}>
+      Toggle debug panel
+    </button>
+  );
+}
+
+// Only render in development
+export default process.env.NODE_ENV === 'development' ? DevTools : () => null;
+```
+
+## Performance characteristics
+
+- **Zero cost when collapsed:** the interval and RAF are paused when the panel is closed
+- **RAF-coalesced rendering:** all event sources funnel through a single `requestAnimationFrame` — at most one DOM write per frame
+- **String diffing:** `innerHTML` is only written when the content actually changes — idle periods cost nothing
+- **No layout thrash:** the panel uses `pointer-events: none` on the container; only the toggle button is interactive
+
+<Callout type="info">
+  The overlay is intentionally dev-only. Gate it behind `process.env.NODE_ENV === 'development'` or a feature flag before shipping. It holds event listener references until `teardown()` is called.
+</Callout>
+
+## SSR safety
+
+`mountDebugOverlay()` checks for `typeof document === 'undefined'` and returns a no-op handle in non-browser environments. It won't throw during SSR.

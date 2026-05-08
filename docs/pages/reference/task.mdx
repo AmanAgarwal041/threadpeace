@@ -1,0 +1,90 @@
+---
+title: task()
+description: Run a function in a worker and get back a TaskHandle with events and cancellation.
+---
+
+# `task(fn, args)`
+
+Runs a function in a pooled worker and returns a `TaskHandle` immediately. The handle is both an EventEmitter and a Promise.
+
+```ts
+function task<TArgs extends unknown[], TReturn>(
+  fn:   (...args: TArgs) => TReturn | Promise<TReturn>,
+  args: TArgs,
+): TaskHandle<TReturn>
+```
+
+## Parameters
+
+| Param | Type | Description |
+|---|---|---|
+| `fn` | `(...args: TArgs) => TReturn \| Promise<TReturn>` | Self-contained function — must not reference outer-scope variables. |
+| `args` | `TArgs` | Arguments to pass. Structured-cloned into the worker. |
+
+## Returns
+
+`TaskHandle<TReturn>` — see [TaskHandle](/reference/task-handle) for the full interface.
+
+## Example — event-driven
+
+```ts
+import { task } from 'threadpeace';
+
+task(
+  (count: number) => {
+    let x = 0;
+    for (let i = 0; i < count; i++) {
+      x += Math.sqrt(i);
+      if (i % 1000 === 0) report(i / count);
+    }
+    return x;
+  },
+  [1_000_000],
+)
+  .on('progress', (pct) => console.log(`${(pct * 100).toFixed(0)}%`))
+  .on('complete', (result) => console.log('Result:', result))
+  .on('error', (err) => console.error(err));
+```
+
+## Example — await
+
+```ts
+const result = await task((n: number) => n * n, [42]);
+// result === 1764
+```
+
+## Example — cancellation
+
+```ts
+const handle = task(longProcess, [bigData]);
+
+setTimeout(() => handle.cancel(), 5000); // cancel after 5 s
+
+try {
+  const result = await handle;
+} catch (err) {
+  if (err.name === 'CancelledError') return;
+  throw err;
+}
+```
+
+## `report()` inside a task
+
+`report()` is injected into the worker scope — no import needed:
+
+```ts
+task((items: string[]) => {
+  for (let i = 0; i < items.length; i++) {
+    processItem(items[i]);
+    report(i / items.length);                    // fraction (0 → 1)
+    report(i / items.length, { item: items[i] }); // with payload
+  }
+  return items.length;
+}, [myItems]);
+```
+
+## See also
+
+- [TaskHandle](/reference/task-handle) — `.on()`, `.off()`, `.cancel()`, `.then()`
+- [Task Events](/features/task-events) — Detailed event guide
+- [Progress & Cancellation](/features/progress-cancellation) — Cancel mechanics

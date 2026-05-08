@@ -1,0 +1,9 @@
+name = "threadpeace-docs"
+compatibility_date = "2025-01-01"
+
+routes = [
+  { pattern = "threadpeace.amanagarwal.xyz", custom_domain = true }
+]
+
+[assets]
+directory = "./out"

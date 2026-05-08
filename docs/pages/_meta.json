@@ -1,0 +1,13 @@
+{
+  "index": {
+    "title": "Home",
+    "display": "hidden"
+  },
+  "getting-started": "Getting Started",
+  "configuration": "Configuration",
+  "features": "Features",
+  "integrations": "Integrations",
+  "comparison": "Comparison",
+  "reference": "API Reference",
+  "debug": "Debugging"
+}

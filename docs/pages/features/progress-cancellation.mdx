@@ -1,0 +1,148 @@
+---
+title: Progress & Cancellation
+description: Report granular progress from workers and cancel running tasks safely.
+---
+
+import { Callout } from 'nextra/components';
+
+# Progress & Cancellation
+
+## Progress reporting
+
+Call `report(pct)` inside any worker function to stream progress back to the main thread. `pct` is a number from `0.0` to `1.0`.
+
+```ts
+import { task } from 'threadpeace';
+
+task((items: number[]) => {
+  const out: number[] = [];
+  for (let i = 0; i < items.length; i++) {
+    out.push(Math.sqrt(items[i]));
+    report(i / items.length);   // 0.0 → 1.0
+  }
+  return out;
+}, [data])
+  .on('progress', (pct) => console.log(`${(pct * 100).toFixed(0)}%`))
+  .on('complete', (result) => console.log('Done', result));
+```
+
+### Progress with a payload
+
+`report()` accepts an optional second argument. The payload is structured-cloned and forwarded to the `progress` listener:
+
+```ts
+task((files: string[]) => {
+  for (let i = 0; i < files.length; i++) {
+    processFile(files[i]);
+    report(i / files.length, { currentFile: files[i] });
+  }
+}, [fileList])
+  .on('progress', (pct, payload) => {
+    const { currentFile } = payload as { currentFile: string };
+    statusEl.textContent = `Processing: ${currentFile} (${Math.round(pct * 100)}%)`;
+  });
+```
+
+### Best practices
+
+- Emit progress at meaningful intervals — every item in a loop is fine for small arrays; for large arrays throttle by index (`if (i % 100 === 0) report(...)`).
+- Keep the payload small — it's cloned on every `report()` call.
+
+---
+
+## Cancellation
+
+Call `.cancel()` on any `TaskHandle` to request cancellation. The worker receives a cancel signal and stops after the current synchronous operation completes.
+
+```ts
+const handle = task(longRunningFn, [data]);
+
+// Cancel at any time
+cancelButton.addEventListener('click', () => {
+  handle.cancel();
+});
+
+// The awaited promise rejects with CancelledError
+handle.then(
+  (result) => showResult(result),
+  (err) => {
+    if (err.name === 'CancelledError') return; // expected
+    showError(err);
+  }
+);
+```
+
+### Cancel is always safe
+
+Calling `.cancel()` at any point in the task lifecycle is safe:
+
+| When cancel() is called | What happens |
+|---|---|
+| Before task starts (still queued) | Worker is returned to idle immediately, task never runs |
+| While task is running | Worker receives cancel signal, result is discarded |
+| After task completes | No-op — worker is already back in the pool |
+| After task errors | No-op |
+| Called multiple times | No-op after first call |
+
+<Callout type="info">
+  Cancellation is **best-effort**: the worker finishes its current synchronous frame before stopping. CPU-bound loops inside workers can't be interrupted mid-iteration.
+</Callout>
+
+### Checking cancellation status inside the worker
+
+Long-running loops can check `isCancelled()` to exit early:
+
+```ts
+task((items: number[]) => {
+  const results: number[] = [];
+  for (const item of items) {
+    if (isWorker() && isCancelled()) break; // stop if cancelled
+    results.push(heavyCompute(item));
+    report(results.length / items.length);
+  }
+  return results;
+}, [largeArray]);
+```
+
+### Using cancel with React
+
+Always store the handle in a `ref` so cleanup can call `cancel()` safely:
+
+```tsx
+import { useRef, useEffect } from 'react';
+import { task } from 'threadpeace';
+
+function HeavyComponent({ data }: { data: number[] }) {
+  const handleRef = useRef<ReturnType<typeof task> | null>(null);
+
+  useEffect(() => {
+    handleRef.current = task((d: number[]) => process(d), [data])
+      .on('complete', (r) => setResult(r));
+
+    return () => {
+      // Cleanup — cancel if component unmounts while task is running
+      handleRef.current?.cancel();
+    };
+  }, [data]);
+
+  return <div>...</div>;
+}
+```
+
+### CancelledError
+
+When a task is cancelled, the promise rejects with a `CancelledError`. It can be imported to distinguish from real errors:
+
+```ts
+import { CancelledError } from 'threadpeace';
+
+try {
+  const result = await handle;
+} catch (err) {
+  if (err instanceof CancelledError) {
+    // Intentional — no need to report to error tracking
+    return;
+  }
+  reportError(err);
+}
+```

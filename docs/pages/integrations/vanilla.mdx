@@ -1,0 +1,179 @@
+---
+title: Vanilla JS / Vite
+description: Use threadpeace with plain HTML, vanilla JS, or any Vite-based project.
+---
+
+import { Callout } from 'nextra/components';
+
+# Vanilla JS / Vite
+
+No framework adapter needed — threadpeace works with any HTML page or Vite project.
+
+## HTML + CDN
+
+```html filename="index.html"
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+
+  <!-- 1. Bootstrap snippet (before any type="threadpeace" scripts) -->
+  <script type="module">
+    import { injectSnippet } from 'https://esm.sh/threadpeace/snippet';
+    injectSnippet({ forward: ['dataLayer', 'gtag'], debug: true });
+  </script>
+
+  <!-- 2. Third-party scripts — just change the type -->
+  <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"></script>
+  <script type="threadpeace">
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){ dataLayer.push(arguments); }
+    gtag('js', new Date());
+    gtag('config', 'G-XXXX');
+  </script>
+</head>
+<body>
+  <button id="run">Process off-thread</button>
+  <script type="module" src="/main.js"></script>
+</body>
+</html>
+```
+
+## Vite project
+
+Install:
+
+```bash
+npm install threadpeace
+```
+
+Initialize in your entry file:
+
+```ts filename="src/main.ts"
+import { init, offload, task, mountDebugOverlay } from 'threadpeace';
+
+init({
+  pool: { min: 1, max: 4 },
+  debug: import.meta.env.DEV,
+});
+
+// Mount debug overlay in development
+if (import.meta.env.DEV) {
+  mountDebugOverlay({ position: 'bottom-right', keyboard: 'Alt+D' });
+}
+
+// Offload a heavy function
+const processRows = offload((rows: number[]): number => {
+  return rows.reduce((acc, n) => acc + n * n, 0);
+});
+
+document.getElementById('run')!.addEventListener('click', async () => {
+  const rows = Array.from({ length: 500_000 }, (_, i) => i);
+  const result = await processRows(rows);
+  console.log('Result:', result);
+});
+```
+
+## Task with progress bar
+
+```ts filename="src/main.ts"
+import { task } from 'threadpeace';
+
+const progressEl = document.querySelector<HTMLProgressElement>('#progress')!;
+const statusEl   = document.querySelector<HTMLElement>('#status')!;
+const cancelBtn  = document.querySelector<HTMLButtonElement>('#cancel')!;
+
+let currentHandle: ReturnType<typeof task> | null = null;
+
+document.querySelector('#start')!.addEventListener('click', () => {
+  progressEl.value = 0;
+  statusEl.textContent = 'Running…';
+
+  currentHandle = task(
+    (count: number) => {
+      let x = 0;
+      for (let i = 0; i < count; i++) {
+        x += Math.sqrt(i);
+        if (i % 1000 === 0) report(i / count);
+      }
+      return x;
+    },
+    [1_000_000],
+  )
+    .on('progress', (pct) => { progressEl.value = pct; })
+    .on('complete', (result) => { statusEl.textContent = `Done: ${result.toFixed(2)}`; })
+    .on('error', (err) => { statusEl.textContent = `Error: ${err.message}`; });
+});
+
+cancelBtn.addEventListener('click', () => {
+  currentHandle?.cancel();
+  statusEl.textContent = 'Cancelled';
+});
+```
+
+## Listening to debug events
+
+```ts filename="src/debug.ts"
+import { debugBus, getPoolStats } from 'threadpeace';
+
+// Update a stats panel on any worker event
+const statsEl = document.getElementById('pool-stats')!;
+const refresh = () => {
+  const { total, idle, busy, queued } = getPoolStats();
+  statsEl.textContent = `workers=${total} idle=${idle} busy=${busy} queued=${queued}`;
+};
+
+['worker:spawn', 'worker:acquire', 'worker:release', 'worker:terminate'].forEach((type) =>
+  debugBus.on(type as never, refresh),
+);
+```
+
+## Running the example
+
+```bash
+# From the threadpeace root
+npm run build
+
+# Then serve the vanilla example
+cd examples/vanilla-js
+npx serve .
+# Open http://localhost:3000
+```
+
+<Callout type="info">
+  The Atomics fast path requires `crossOriginIsolated` — your server must send `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` headers. `npx serve` does not set these, so the MessageChannel fallback is used automatically.
+</Callout>
+
+## Astro
+
+threadpeace works with Astro's island architecture. Initialize in a client-side script:
+
+```astro filename="src/layouts/Base.astro"
+---
+---
+<html>
+  <head>
+    <script>
+      import { injectSnippet } from 'threadpeace/snippet';
+      injectSnippet({ forward: ['dataLayer', 'gtag'] });
+    </script>
+    <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX" />
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
+```
+
+```astro filename="src/components/HeavyWidget.astro"
+---
+---
+<div id="widget"></div>
+<script>
+  import { init, offload } from 'threadpeace';
+  init({ pool: { min: 1, max: 2 } });
+  const compute = offload((n: number) => n * n);
+  const result = await compute(42);
+  document.getElementById('widget')!.textContent = String(result);
+</script>
+```

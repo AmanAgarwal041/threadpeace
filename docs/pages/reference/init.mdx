@@ -1,0 +1,45 @@
+---
+title: init()
+description: Initialize the threadpeace runtime with your configuration.
+---
+
+# `init(config?)`
+
+Initializes the threadpeace runtime. Call once — before any `offload()`, `task()`, or `type="threadpeace"` scripts.
+
+```ts
+import { init } from 'threadpeace';
+
+init({
+  pool: { min: 1, max: 4, idleTimeout: 30_000, strategy: 'least-busy' },
+  comms: 'auto',
+  debug: false,
+  forward: ['dataLayer', 'gtag', 'fbq'],
+});
+```
+
+<div className="tp-signature">{`function init(config?: ThreadpeaceConfig): void`}</div>
+
+**Idempotent** — subsequent calls after the first are no-ops. Safe to call in multiple modules.
+
+## Parameters
+
+<div className="tp-params">
+  <div className="tp-params-row tp-params-header">
+    <span>Param</span><span>Type</span><span>Description</span>
+  </div>
+  <div className="tp-params-row">
+    <span className="tp-param-name">config</span>
+    <span className="tp-param-type">ThreadpeaceConfig</span>
+    <span className="tp-param-desc">Optional. All fields have defaults — calling `init()` with no arguments uses sensible production defaults.</span>
+  </div>
+</div>
+
+## Returns
+
+`void`
+
+## See also
+
+- [Configuration](/configuration) — Full reference for every option
+- [Worker Pool](/features/worker-pool) — How the pool uses `pool.min` and `pool.max`

@@ -1,0 +1,107 @@
+---
+title: TaskHandle
+description: The object returned by task() — an EventEmitter and PromiseLike in one.
+---
+
+# TaskHandle
+
+Returned by `task()` and by every function on a `ModuleProxy`. Combines an EventEmitter with a `PromiseLike<T>` so you can use events, `await`, or both.
+
+```ts
+interface TaskHandle<TReturn> extends PromiseLike<TReturn> {
+  readonly id: string;
+  on<K extends keyof TaskEvents<TReturn>>(event: K, listener: TaskEvents<TReturn>[K]): this;
+  off<K extends keyof TaskEvents<TReturn>>(event: K, listener: TaskEvents<TReturn>[K]): this;
+  isCancelled(): boolean;
+  cancel(): void;
+}
+```
+
+## `.on(event, listener)` → `this`
+
+Subscribe to a lifecycle event. Returns the handle for chaining.
+
+```ts
+handle
+  .on('progress', (pct) => progressBar.set(pct))
+  .on('complete', (result) => showResult(result))
+  .on('error', (err) => reportError(err));
+```
+
+### Events
+
+| Event | Listener signature | When |
+|---|---|---|
+| `'progress'` | `(pct: number, payload?: unknown) => void` | Worker called `report(pct)` |
+| `'complete'` | `(result: TReturn) => void` | Task returned successfully |
+| `'error'` | `(err: Error) => void` | Task threw an unhandled error |
+
+## `.off(event, listener)` → `this`
+
+Remove a previously added listener.
+
+```ts
+function onProgress(pct: number) { progressBar.set(pct); }
+
+handle.on('progress', onProgress);
+// ... later:
+handle.off('progress', onProgress);
+```
+
+## `.cancel()`
+
+Request cancellation of the running task.
+
+```ts
+handle.cancel();
+```
+
+- Safe to call at any time — before, during, or after completion
+- After completion or error, `cancel()` is a no-op (won't cause double-release)
+- The awaited promise rejects with `CancelledError`
+- Cancellation is best-effort; the worker finishes its current synchronous frame
+
+## `.isCancelled()` → `boolean`
+
+Returns `true` if `cancel()` has been called on this handle.
+
+```ts
+if (handle.isCancelled()) {
+  console.log('Task was cancelled');
+}
+```
+
+## `.then()` / `await`
+
+`TaskHandle` implements `PromiseLike<TReturn>`:
+
+```ts
+// Both are equivalent:
+const result = await handle;
+
+handle.then(
+  (result) => console.log(result),
+  (err) => console.error(err),
+);
+```
+
+## `.id`
+
+Unique ID for this task — used in debug events and `WorkerError`.
+
+```ts
+console.log(handle.id); // 'tp_a1b2c3d4e5f6...'
+```
+
+## Unhandled rejections
+
+If you add an `'error'` listener and don't also `await` or `.catch()` the handle, the internal Promise rejection is suppressed automatically. This prevents spurious "UnhandledPromiseRejection" warnings.
+
+```ts
+// Safe — error listener suppresses the internal rejection
+task(fn, args)
+  .on('error', (err) => handleError(err));
+
+// Also safe — catch handles it
+task(fn, args).catch((err) => handleError(err));
+```

@@ -1,0 +1,190 @@
+---
+title: Configuration
+description: Complete reference for all init() options and defaults.
+---
+
+import { Callout } from 'nextra/components';
+
+# Configuration
+
+All configuration is passed to `init()` once, before any `offload()`, `task()`, or `type="threadpeace"` scripts run.
+
+```ts
+import { init } from 'threadpeace';
+
+init({
+  pool: {
+    min: 1,
+    max: 4,
+    idleTimeout: 30_000,
+    strategy: 'least-busy',
+  },
+  comms: 'auto',
+  debug: false,
+  forward: ['dataLayer', 'gtag', 'fbq'],
+  loadOnMainThread: [],
+});
+```
+
+`init()` is **idempotent** — safe to call multiple times. The first call wins; subsequent calls are no-ops.
+
+---
+
+## `pool`
+
+Controls the worker pool used for `offload()` and `task()` calls.
+
+<div className="tp-params">
+  <div className="tp-params-row tp-params-header">
+    <span>Option</span><span>Type / Default</span><span>Description</span>
+  </div>
+  <div className="tp-params-row">
+    <span className="tp-param-name">min</span>
+    <span className="tp-param-type">number · `1`</span>
+    <span className="tp-param-desc">Workers pre-spawned at startup and kept alive permanently, even when idle.</span>
+  </div>
+  <div className="tp-params-row">
+    <span className="tp-param-name">max</span>
+    <span className="tp-param-type">number · `navigator.hardwareConcurrency`</span>
+    <span className="tp-param-desc">Maximum concurrent workers. Defaults to logical CPU count (capped at 4 if unavailable).</span>
+  </div>
+  <div className="tp-params-row">
+    <span className="tp-param-name">idleTimeout</span>
+    <span className="tp-param-type">number · `30_000`</span>
+    <span className="tp-param-desc">Milliseconds of idle time before a worker above `min` is terminated. Set to `0` to never auto-terminate.</span>
+  </div>
+  <div className="tp-params-row">
+    <span className="tp-param-name">strategy</span>
+    <span className="tp-param-type">`'least-busy'` · `'round-robin'` · `'lifo'`</span>
+    <span className="tp-param-desc">How the pool picks which idle worker to dispatch a task to. `least-busy` is recommended for mixed workloads.</span>
+  </div>
+</div>
+
+### Dispatch strategies
+
+| Strategy | Best for |
+|---|---|
+| `least-busy` (default) | Mixed workloads — always picks the worker with the fewest in-flight tasks |
+| `round-robin` | Evenly distributing many small tasks |
+| `lifo` | Keeping hot worker caches warm when tasks share state |
+
+---
+
+## `comms`
+
+How workers communicate results back to the main thread.
+
+<div className="tp-params">
+  <div className="tp-params-row tp-params-header">
+    <span>Value</span><span>Requires</span><span>Description</span>
+  </div>
+  <div className="tp-params-row">
+    <span className="tp-param-name">'auto'</span>
+    <span className="tp-param-type">—</span>
+    <span className="tp-param-desc">Use Atomics if `crossOriginIsolated` is true, otherwise fall back to MessageChannel. Recommended.</span>
+  </div>
+  <div className="tp-params-row">
+    <span className="tp-param-name">'atomics'</span>
+    <span className="tp-param-type">COOP + COEP headers</span>
+    <span className="tp-param-desc">SharedArrayBuffer + `Atomics.wait()` — lower latency for synchronous DOM-proxy reads. Requires cross-origin isolation.</span>
+  </div>
+  <div className="tp-params-row">
+    <span className="tp-param-name">'message-channel'</span>
+    <span className="tp-param-type">—</span>
+    <span className="tp-param-desc">Async `MessageChannel` fallback. Fully functional for `offload()`/`task()`. Required if isolation headers can't be set.</span>
+  </div>
+</div>
+
+<Callout type="info">
+  **Enabling Atomics:** Add these headers to your server or `next.config.js`:
+  ```
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  ```
+  `withThreadPeace()` in the Next.js integration sets these automatically.
+</Callout>
+
+---
+
+## `debug`
+
+```ts
+init({ debug: true });
+```
+
+When `true`:
+- Attaches a structured logger to `debugBus` that prints all worker/task lifecycle events to the console
+- Enables closure-detection warnings in `offload()` (DEV mode)
+
+---
+
+## `forward`
+
+```ts
+init({ forward: ['dataLayer', 'gtag', 'fbq', 'ttq'] });
+```
+
+Array of global function/array names to stub on `window` before the worker is ready. Calls are queued and replayed once the worker initializes.
+
+This prevents errors like `gtag is not defined` during the brief window between page load and worker startup.
+
+---
+
+## `loadOnMainThread`
+
+```ts
+init({
+  loadOnMainThread: [/sovrn/, /document\.write/],
+});
+```
+
+Array of `RegExp` patterns. Scripts whose `src` URL matches any pattern are silently run on the main thread instead of being offloaded. Useful for ad-tech scripts that use `document.write()` or complex iframe/DOM interactions that can't be proxied.
+
+---
+
+## `resolveUrl`
+
+```ts
+init({
+  resolveUrl: (url) => url.replace('connect.facebook.net', 'my-proxy.example.com'),
+});
+```
+
+Transform script URLs before fetching them inside the worker. Required for scripts like Facebook Pixel that don't serve CORS headers.
+
+---
+
+## `onWorkerError`
+
+```ts
+init({
+  onWorkerError: (err) => {
+    Sentry.captureException(err);
+  },
+});
+```
+
+Global handler for unhandled worker errors. Receives a `WorkerError` with `taskId`, `workerId`, and `message`.
+
+---
+
+## Full type reference
+
+```ts
+interface ThreadpeaceConfig {
+  pool?: {
+    min?: number;
+    max?: number;
+    idleTimeout?: number;
+    strategy?: 'round-robin' | 'least-busy' | 'lifo';
+  };
+  comms?: 'atomics' | 'message-channel' | 'auto';
+  sharedBufferSize?: number;    // SAB size in bytes. Default: 65_536
+  workerDir?: string;           // Served worker path. Default: '/~threadpeace/'
+  resolveUrl?: (url: string) => string;
+  onWorkerError?: (err: WorkerError) => void;
+  forward?: string[];
+  loadOnMainThread?: RegExp[];
+  debug?: boolean;
+}
+```

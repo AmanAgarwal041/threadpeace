@@ -1,0 +1,8 @@
+{
+  "init": "init()",
+  "offload": "offload()",
+  "task": "task()",
+  "module": "module()",
+  "task-handle": "TaskHandle",
+  "debug": "Debug API"
+}

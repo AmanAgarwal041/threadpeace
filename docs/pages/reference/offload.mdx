@@ -1,0 +1,89 @@
+---
+title: offload()
+description: Wrap a function so every call runs in a pooled worker.
+---
+
+import { Callout } from 'nextra/components';
+
+# `offload(fn)`
+
+Wraps a self-contained function so that every invocation runs in a pooled Web Worker. The function is serialized **once** at wrap time — not on every call.
+
+```ts
+function offload<TArgs extends unknown[], TReturn>(
+  fn: (...args: TArgs) => TReturn | Promise<TReturn>
+): OffloadedFn<TArgs, TReturn>
+
+type OffloadedFn<TArgs, TReturn> = (...args: TArgs) => Promise<TReturn>
+```
+
+## Parameters
+
+| Param | Type | Description |
+|---|---|---|
+| `fn` | `(...args: TArgs) => TReturn \| Promise<TReturn>` | Self-contained function — must not reference outer-scope variables. |
+
+## Returns
+
+`OffloadedFn<TArgs, TReturn>` — same signature as `fn` but returns `Promise<TReturn>`. Each call dispatches to a pooled worker.
+
+## Example
+
+```ts
+import { init, offload } from 'threadpeace';
+
+init({ pool: { min: 1, max: 4 } });
+
+const processRows = offload((rows: number[]): number => {
+  return rows.reduce((acc, n) => acc + n * n, 0);
+});
+
+// Concurrent calls are dispatched to different workers
+const [a, b] = await Promise.all([
+  processRows([1, 2, 3]),
+  processRows([4, 5, 6]),
+]);
+```
+
+## The self-contained rule
+
+The function body is serialized with `.toString()`. Closure variables are **not** available inside the worker.
+
+```ts
+// ✗ Will throw in development — `threshold` is a closure
+const threshold = 100;
+const filter = offload((n: number) => n > threshold);
+
+// ✓ Pass it as an argument instead
+const filter = offload((n: number, threshold: number) => n > threshold);
+await filter(150, 100); // true
+```
+
+<Callout type="info">
+  In `debug: true` mode, `offload()` checks for closure references and throws a descriptive error. This check is disabled in production for performance.
+</Callout>
+
+## Error handling
+
+```ts
+const parse = offload((json: string) => JSON.parse(json));
+
+try {
+  const data = await parse('invalid json {');
+} catch (err) {
+  // err is a WorkerError with .taskId and .workerId
+  console.error(err.message); // 'Unexpected token...'
+}
+```
+
+## vs `task()`
+
+Use `offload()` when:
+- You want the same call interface as the original function
+- You don't need progress updates or cancellation
+- The function is called repeatedly (source is serialized once)
+
+Use `task()` when:
+- You need real-time progress via `.on('progress', ...)`
+- You need `.cancel()`
+- The function is called once

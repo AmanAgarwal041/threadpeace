@@ -1,0 +1,178 @@
+---
+title: Script Offloading
+description: Move third-party scripts off the main thread with a single attribute change.
+---
+
+import { Callout, Tabs, Tab } from 'nextra/components';
+
+# Script Offloading
+
+Move analytics, tracking, and other third-party scripts off the main thread by changing a single HTML attribute.
+
+## How it works
+
+1. The threadpeace bootstrap snippet intercepts all `<script type="threadpeace">` elements using a `MutationObserver`
+2. Each script's `type` is blanked (`javascript/blocked`) so the browser won't execute it
+3. The script source (or inline content) is queued and sent to a dedicated worker
+4. Inside the worker, the script is `eval()`'d within a proxy `window` that intercepts `document`, `navigator`, `location`, and `console`
+5. DOM reads are served from a snapshot captured at worker init; writes are forwarded to the main thread
+
+## Basic usage
+
+Change the `type` attribute — nothing else:
+
+```html
+<!-- Google Tag Manager -->
+<script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"></script>
+
+<!-- Amplitude -->
+<script type="threadpeace" src="https://cdn.amplitude.com/libs/analytics-browser-2.0.0-min.js.gz"></script>
+
+<!-- TikTok Pixel -->
+<script type="threadpeace" src="https://analytics.tiktok.com/i18n/pixel/events.js"></script>
+
+<!-- Inline scripts work too -->
+<script type="threadpeace">
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){ dataLayer.push(arguments); }
+  gtag('js', new Date());
+  gtag('config', 'G-XXXX');
+</script>
+```
+
+## Bootstrap snippet
+
+The snippet must be in `<head>` before any `type="threadpeace"` scripts. It installs global stubs so calls to `gtag()`, `fbq()` etc. are queued and replayed once the worker is ready.
+
+<Tabs items={['Inline (recommended)', 'JavaScript', 'Next.js']}>
+  <Tab>
+```html filename="index.html"
+<head>
+  <script>
+    // Copy the minified snippet from: import { getSnippet } from 'threadpeace/snippet'
+  </script>
+  <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"></script>
+</head>
+```
+  </Tab>
+  <Tab>
+```ts filename="main.ts"
+import { injectSnippet } from 'threadpeace/snippet';
+
+// Call before any type="threadpeace" scripts are in the DOM
+injectSnippet({
+  forward: ['dataLayer', 'gtag', 'fbq', 'ttq'],
+  debug: import.meta.env.DEV,
+});
+```
+  </Tab>
+  <Tab>
+```tsx filename="app/layout.tsx"
+import { ThreadPeaceScript } from 'threadpeace/next';
+
+export default function RootLayout({ children }) {
+  return (
+    <html>
+      <head>
+        <ThreadPeaceScript forward={['dataLayer', 'gtag', 'fbq']} />
+        <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX" />
+      </head>
+      <body>{children}</body>
+    </html>
+  );
+}
+```
+  </Tab>
+</Tabs>
+
+---
+
+## Forwarding globals
+
+Scripts like GTM push to `window.dataLayer` synchronously. You need to stub these globals before GTM loads, otherwise the first few events are lost.
+
+```ts
+injectSnippet({
+  forward: [
+    'dataLayer',       // GTM / GA
+    'gtag',            // Google Analytics
+    'fbq',             // Facebook Pixel
+    'ttq',             // TikTok Pixel
+    '_tfa',            // Twitter/X Pixel
+  ],
+});
+```
+
+Each name in `forward` gets a queue stub on `window`. When your code calls `gtag('event', ...)` before the worker is ready, the call is buffered and replayed automatically.
+
+---
+
+## CORS proxy
+
+Facebook Pixel is served from `connect.facebook.net` without CORS headers. Workers can't `fetch()` cross-origin resources without CORS, so you need a reverse proxy.
+
+### Cloudflare Worker proxy
+
+```js filename="facebook-proxy.js (Cloudflare Worker)"
+export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+    url.hostname = 'connect.facebook.net';
+    const res = await fetch(url.toString(), request);
+    const headers = new Headers(res.headers);
+    headers.set('Access-Control-Allow-Origin', '*');
+    return new Response(res.body, { status: res.status, headers });
+  },
+};
+```
+
+Then configure `resolveUrl`:
+
+```ts
+init({
+  resolveUrl: (url) =>
+    url.includes('connect.facebook.net')
+      ? url.replace('connect.facebook.net', 'my-proxy.workers.dev')
+      : url,
+});
+```
+
+---
+
+## Escape hatch — run on main thread
+
+Some scripts use `document.write()` or perform complex DOM mutations that can't be safely proxied. Use `loadOnMainThread` to let them run normally:
+
+```ts
+init({
+  loadOnMainThread: [
+    /sovrn/,           // complex ad auction script
+    /doubleclick/,     // uses document.write
+  ],
+});
+```
+
+Matched scripts are inserted as a normal `<script src="...">` tag. A warning is logged in `debug` mode.
+
+---
+
+## Dynamic injection
+
+Scripts added to the DOM after page load are intercepted automatically via `MutationObserver`:
+
+```js
+const script = document.createElement('script');
+script.type = 'threadpeace';
+script.src = 'https://cdn.amplitude.com/libs/analytics-browser-2.0.0-min.js.gz';
+document.head.appendChild(script); // intercepted automatically
+```
+
+---
+
+## Cookie proxy
+
+Scripts that read `document.cookie` (GTM, Twitter Pixel) get a snapshot of the cookie string captured at worker init time. Writes to `document.cookie` from inside the worker are forwarded synchronously to the main thread.
+
+<Callout type="warning">
+  Cookie reads inside workers reflect the state at worker startup. Cookies set after the worker initializes won't be visible to already-running scripts. For most analytics use cases this is acceptable.
+</Callout>
