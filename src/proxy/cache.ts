@@ -34,6 +34,7 @@ export const STATIC_KEYS = new Set([
   'navigator.language',
   'navigator.languages',
   'navigator.platform',
+  'navigator.cookieEnabled',
   'screen.width',
   'screen.height',
   'devicePixelRatio',
@@ -41,9 +42,18 @@ export const STATIC_KEYS = new Set([
   'location.origin',
   'location.pathname',
   'location.search',
+  'location.hash',
   'location.hostname',
   'location.protocol',
   'document.referrer',
+  'document.characterSet',
+  'document.charset',
+  'document.domain',
+  'document.title',
+  'window.innerWidth',
+  'window.innerHeight',
+  'window.outerWidth',
+  'window.outerHeight',
 ]);
 
 // Properties that are fire-and-forget (no return value needed)

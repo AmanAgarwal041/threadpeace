@@ -12,6 +12,11 @@ function shouldRunOnMainThread(src: string, patterns: RegExp[]): boolean {
 }
 
 function processScript(el: HTMLScriptElement, config: ThreadpeaceConfig): void {
+  // Skip already-processed elements (marked by inline snippet or a prior processScript call)
+  const marker = el as HTMLScriptElement & { __tpQueued?: number; __tpProcessed?: number };
+  if (marker.__tpQueued || marker.__tpProcessed) return;
+  marker.__tpProcessed = 1;
+
   const src = el.getAttribute('src') ?? '';
   const patterns = config.loadOnMainThread ?? [];
 
@@ -26,9 +31,6 @@ function processScript(el: HTMLScriptElement, config: ThreadpeaceConfig): void {
     el.remove();
     return;
   }
-
-  // Prevent browser execution by blanking the type
-  el.type = 'javascript/blocked';
 
   const entry: ScriptQueueEntry = src
     ? { src: config.resolveUrl ? config.resolveUrl(src) : src }
@@ -55,7 +57,7 @@ export function setupInterceptor(
 
   dispatchScript = dispatch;
 
-  // Process already-present scripts
+  // Process already-present scripts not yet picked up by the inline snippet
   document.querySelectorAll<HTMLScriptElement>('script[type="threadpeace"]').forEach((el) => {
     processScript(el, config);
   });

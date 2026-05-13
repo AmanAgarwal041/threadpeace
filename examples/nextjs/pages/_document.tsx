@@ -10,6 +10,16 @@ export default function Document() {
       </Head>
       <body>
         <Main />
+        <script
+          type="threadpeace"
+          src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXXXX"
+        />
+        <script type="threadpeace">{`
+          window.dataLayer = window.dataLayer || [];
+          function gtag(){ window.dataLayer.push(arguments); }
+          gtag('js', new Date());
+          gtag('config', 'G-XXXXXXXXXXXX');
+        `}</script>
         <NextScript />
       </body>
     </Html>

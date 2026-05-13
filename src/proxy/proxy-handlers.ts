@@ -21,7 +21,13 @@ export function createProxyHandler(opts: ProxyHandlerOptions): ProxyHandler<obje
 
   return {
     get(_target, prop: string | symbol): unknown {
-      if (typeof prop === 'symbol') return undefined;
+      // Allow implicit type coercion — prevents "Cannot convert object to primitive value"
+      if (prop === Symbol.toPrimitive) return () => undefined;
+      if (prop === Symbol.toStringTag)  return 'Object';
+      if (prop === Symbol.iterator)     return undefined;
+      if (prop === Symbol.hasInstance)  return undefined;
+      if (typeof prop === 'symbol')     return undefined;
+
       const childPath = [...path, prop];
       const childKey = childPath.join('.');
 
@@ -43,9 +49,10 @@ export function createProxyHandler(opts: ProxyHandlerOptions): ProxyHandler<obje
         };
       }
 
-      // Return a child proxy for chained access (e.g., document.body.classList)
+      // Return a child proxy for chained access (e.g., document.body.classList).
+      // Target must be a function so the proxy is callable (apply trap works).
       return new Proxy(
-        {},
+        function () {} as object,
         createProxyHandler({ ...opts, path: childPath }),
       );
     },
@@ -64,6 +71,13 @@ export function createProxyHandler(opts: ProxyHandlerOptions): ProxyHandler<obje
 
       const payload: DomAccessPayload = { path: childPath, value };
       send(makeEnvelope('DOM_SET', payload));
+      return true;
+    },
+
+    // "prop" in proxy — needed for `"sendBeacon" in navigator` style checks.
+    // Our proxy handles any string property access, so always return true for strings.
+    has(_target, prop: string | symbol): boolean {
+      if (typeof prop === 'symbol') return false;
       return true;
     },
 

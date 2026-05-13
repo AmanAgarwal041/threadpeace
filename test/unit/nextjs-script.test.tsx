@@ -24,6 +24,6 @@ describe('ThreadPeaceScript', () => {
 
   it('does not include a src attribute', () => {
     const html = renderToStaticMarkup(<ThreadPeaceScript />);
-    expect(html).not.toContain('src=');
+    expect(html).toMatch(/^<script>/);
   });
 });

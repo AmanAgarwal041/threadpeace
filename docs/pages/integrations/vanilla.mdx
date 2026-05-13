@@ -23,11 +23,11 @@ No framework adapter needed — threadpeace works with any HTML page or Vite pro
     injectSnippet({ forward: ['dataLayer', 'gtag'], debug: true });
   </script>
 
-  <!-- 2. Third-party scripts — just change the type -->
+  <!-- 2. GA4/GTM loader and inline config both run in the worker -->
   <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"></script>
   <script type="threadpeace">
     window.dataLayer = window.dataLayer || [];
-    function gtag(){ dataLayer.push(arguments); }
+    function gtag(){ window.dataLayer.push(arguments); }
     gtag('js', new Date());
     gtag('config', 'G-XXXX');
   </script>
@@ -50,7 +50,7 @@ npm install threadpeace
 Initialize in your entry file:
 
 ```ts filename="src/main.ts"
-import { init, offload, task, mountDebugOverlay } from 'threadpeace';
+import { init, offload, task, attachLogger, mountDebugOverlay } from 'threadpeace';
 
 init({
   pool: { min: 1, max: 4 },
@@ -59,6 +59,7 @@ init({
 
 // Mount debug overlay in development
 if (import.meta.env.DEV) {
+  attachLogger();
   mountDebugOverlay({ position: 'bottom-right', keyboard: 'Alt+D' });
 }
 
@@ -157,10 +158,16 @@ threadpeace works with Astro's island architecture. Initialize in a client-side 
       import { injectSnippet } from 'threadpeace/snippet';
       injectSnippet({ forward: ['dataLayer', 'gtag'] });
     </script>
-    <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX" />
   </head>
   <body>
     <slot />
+    <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX" />
+    <script type="threadpeace">
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){ window.dataLayer.push(arguments); }
+      gtag('js', new Date());
+      gtag('config', 'G-XXXX');
+    </script>
   </body>
 </html>
 ```

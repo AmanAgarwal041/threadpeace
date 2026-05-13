@@ -1,0 +1,119 @@
+---
+title: Svelte / SvelteKit
+description: Use threadpeace with SvelteKit or a client-side Svelte app.
+---
+
+import { Callout, Tabs, Tab } from 'nextra/components';
+
+# Svelte / SvelteKit Integration
+
+Svelte and SvelteKit use the generic threadpeace client APIs. Initialize threadpeace in the root layout or root component, then render GA4/GTM scripts with `type="threadpeace"`.
+
+<Tabs items={['SvelteKit', 'Svelte SPA']}>
+  <Tab>
+
+## SvelteKit
+
+```svelte filename="src/routes/+layout.svelte"
+<script lang="ts">
+  import { browser, dev } from '$app/environment';
+  import { onMount } from 'svelte';
+  import { attachLogger, mountDebugOverlay } from 'threadpeace';
+  import { injectSnippet } from 'threadpeace/snippet';
+
+  const scriptTag = 'script';
+  const gtagConfig = `
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){ window.dataLayer.push(arguments); }
+    gtag('js', new Date());
+    gtag('config', 'G-XXXX');
+  `;
+
+  onMount(() => {
+    injectSnippet({
+      pool: { min: 1, max: 4 },
+      forward: ['dataLayer', 'gtag'],
+      debug: dev,
+    });
+
+    if (dev) {
+      attachLogger();
+      mountDebugOverlay({
+        position: 'bottom-right',
+        keyboard: 'Alt+D',
+      });
+    }
+  });
+</script>
+
+<slot />
+
+{#if browser}
+  <svelte:element this={scriptTag} type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX" />
+  <svelte:element this={scriptTag} type="threadpeace">{gtagConfig}</svelte:element>
+{/if}
+```
+
+Add isolation headers in your SvelteKit hooks or adapter config if you want the Atomics fast path:
+
+```ts filename="src/hooks.server.ts"
+import type { Handle } from '@sveltejs/kit';
+
+export const handle: Handle = async ({ event, resolve }) => {
+  const response = await resolve(event);
+  response.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+  response.headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
+  return response;
+};
+```
+
+  </Tab>
+  <Tab>
+
+## Svelte SPA
+
+```ts filename="src/main.ts"
+import { mount } from 'svelte';
+import { attachLogger, mountDebugOverlay } from 'threadpeace';
+import { injectSnippet } from 'threadpeace/snippet';
+import App from './App.svelte';
+
+injectSnippet({
+  pool: { min: 1, max: 4 },
+  forward: ['dataLayer', 'gtag'],
+  debug: import.meta.env.DEV,
+});
+
+if (import.meta.env.DEV) {
+  attachLogger();
+  mountDebugOverlay({ position: 'bottom-right', keyboard: 'Alt+D' });
+}
+
+mount(App, {
+  target: document.getElementById('app')!,
+});
+```
+
+```html filename="index.html"
+<div id="app"></div>
+
+<script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"></script>
+<script type="threadpeace">
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){ window.dataLayer.push(arguments); }
+  gtag('js', new Date());
+  gtag('config', 'G-XXXX');
+</script>
+<script type="module" src="/src/main.ts"></script>
+```
+
+  </Tab>
+</Tabs>
+
+<Callout type="info">
+  Svelte does not execute unknown script types, so `type="threadpeace"` scripts are safe to render before `injectSnippet()` runs. The runtime will discover them, queue them, and execute them in the script worker.
+</Callout>
+
+## Verify GA4/GTM
+
+Open DevTools, filter the Network tab for `collect`, and reload. With a real measurement ID, GA4 should send a `POST https://www.google-analytics.com/g/collect...` request shortly after page load. In development, the overlay shows worker, idle, busy, and queued state, and the console shows styled 🧵 Threadpeace event pills.

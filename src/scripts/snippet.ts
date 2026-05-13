@@ -12,31 +12,40 @@ export function getSnippet(config: ThreadpeaceConfig = {}): string {
   const configJson = JSON.stringify(config);
   return `(function(c){
     window.__tp_q=[];
-    window.__tp_cfg=${configJson};
+    window.__tp_cfg=c;
+    function queueScript(el){
+      if(el.__tpQueued)return;
+      el.__tpQueued=1;
+      var src=el.getAttribute('src');
+      window.__tp_q.push(['__script__',src?{s:src}:{e:el}]);
+    }
     var fwd=(c.forward||[]);
     fwd.forEach(function(f){
       var parts=f.split('.');
+      if(parts[0]==='dataLayer'&&parts[1]==='push'){
+        window.dataLayer=window.dataLayer||[];
+        return;
+      }
       var obj=window;
       for(var i=0;i<parts.length-1;i++){obj=obj[parts[i]]=obj[parts[i]]||{};}
       var last=parts[parts.length-1];
-      obj[last]=obj[last]||function(){window.__tp_q.push([f,arguments]);};
+      if(last==='dataLayer'){obj[last]=obj[last]||[];}
+      else{obj[last]=obj[last]||function(){window.__tp_q.push([f,arguments]);};}
     });
-    document.querySelectorAll('script[type="threadpeace"]').forEach(function(el){
-      el.type='javascript/blocked';
-      window.__tp_q.push(['__script__',el.getAttribute('src')||el.textContent]);
-    });
-    var mo=new MutationObserver(function(ms){
+    document.querySelectorAll('script[type="threadpeace"]').forEach(queueScript);
+    window.__tp_mo=new MutationObserver(function(ms){
       ms.forEach(function(m){
         m.addedNodes.forEach(function(n){
-          if(n.tagName==='SCRIPT'&&n.type==='threadpeace'){
-            n.type='javascript/blocked';
-            window.__tp_q.push(['__script__',n.getAttribute('src')||n.textContent]);
+          if(n.tagName==='SCRIPT'&&n.getAttribute('type')==='threadpeace'){
+            queueScript(n);
+          }else if(n.querySelectorAll){
+            n.querySelectorAll('script[type="threadpeace"]').forEach(queueScript);
           }
         });
       });
     });
-    mo.observe(document.documentElement,{childList:true,subtree:true});
-  })(window.__tp_cfg||{});`;
+    window.__tp_mo.observe(document.documentElement,{childList:true,subtree:true});
+  })(${configJson});`;
 }
 
 /**
@@ -49,7 +58,7 @@ export function injectSnippet(config: ThreadpeaceConfig = {}): void {
   let scriptWorker: ReturnType<typeof createScriptWorker> | null = null;
 
   const dispatch = (entry: ScriptQueueEntry) => {
-    if (!scriptWorker) scriptWorker = createScriptWorker();
+    if (!scriptWorker) scriptWorker = createScriptWorker(config);
     scriptWorker.postScript(entry);
   };
 
@@ -61,12 +70,25 @@ export function injectSnippet(config: ThreadpeaceConfig = {}): void {
     flushQueue(dispatch);
   }
 
-  // Replay queued forward calls accumulated by the inline snippet
+  // Disconnect the snippet's MutationObserver now that the full interceptor is active
   const win = window as unknown as Record<string, unknown>;
-  const q = win.__tp_q as Array<[string, unknown]> | undefined;
-  if (q) {
-    // Forward-stubs replay is handled by the main thread function wrappers
-    // which are already re-wired after init()
+  const snippetObserver = win.__tp_mo as MutationObserver | undefined;
+  if (snippetObserver) {
+    snippetObserver.disconnect();
+    delete win.__tp_mo;
+  }
+
+  // Replay script entries queued by the inline snippet before injectSnippet ran
+  const q = win.__tp_q as Array<[string, { s?: string; i?: string; e?: HTMLScriptElement }]> | undefined;
+  if (Array.isArray(q)) {
+    for (const [key, value] of q) {
+      if (key === '__script__' && value) {
+        const entry: ScriptQueueEntry = value.s
+          ? { src: value.s }
+          : { inline: value.i ?? value.e?.textContent ?? '' };
+        if (entry.src || entry.inline) dispatch(entry);
+      }
+    }
     win.__tp_q = [];
   }
 }

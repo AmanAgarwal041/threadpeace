@@ -1,6 +1,6 @@
 {
   "name": "threadpeace",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Move third-party scripts and heavy computations off the main thread with minimal code changes",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -8,23 +8,23 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "types": "./dist/index.d.ts",
       "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs",
-      "types": "./dist/index.d.ts"
+      "require": "./dist/index.cjs"
     },
     "./snippet": {
-      "import": "./dist/snippet.mjs",
-      "types": "./dist/snippet.d.ts"
+      "types": "./dist/scripts/snippet.d.ts",
+      "import": "./dist/snippet.mjs"
     },
     "./next": {
+      "types": "./dist/integrations/nextjs/index.d.ts",
       "import": "./dist/next.mjs",
-      "require": "./dist/next.cjs",
-      "types": "./dist/integrations/nextjs/index.d.ts"
+      "require": "./dist/next.cjs"
     },
     "./next/client": {
+      "types": "./dist/integrations/nextjs/client.d.ts",
       "import": "./dist/next-client.mjs",
-      "require": "./dist/next-client.cjs",
-      "types": "./dist/integrations/nextjs/client.d.ts"
+      "require": "./dist/next-client.cjs"
     }
   },
   "files": [
@@ -52,8 +52,12 @@
     "react-dom": ">=18.0.0"
   },
   "peerDependenciesMeta": {
-    "react": { "optional": true },
-    "react-dom": { "optional": true }
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@rollup/plugin-node-resolve": "^15.2.3",

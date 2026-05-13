@@ -5,7 +5,7 @@ description: Subscribe to worker and task lifecycle events for custom monitoring
 
 # debugBus Events
 
-`debugBus` is a typed singleton event bus that fires on every worker and task lifecycle transition. Use it to build custom dashboards, feed metrics to your APM, or add structured logging.
+`debugBus` is a typed singleton event bus that fires on worker and task lifecycle transitions. Script-offloading work is surfaced as task events whose `taskId` starts with `script:`.
 
 ## Subscribing
 
@@ -98,13 +98,20 @@ type DebugEvent =
   | { type: 'task:cancel';      taskId: string };
 ```
 
+`debugBus.getHistory()` returns recent events. The built-in overlay and logger use this history so they can show early page-load script events even when mounted after hydration.
+
+For script offloading, expect task IDs such as `script:1:https://www.googletagmanager.com/gtag/js?id=G-XXXX` or `script:2:inline`.
+
 ## Console logger
 
-Enable structured logging for all events at once with `debug: true` in `init()`:
+Enable structured logging for all events at once with `debug: true` in `init()`, or attach it manually:
 
 ```ts
 init({ debug: true });
-// Automatically attaches a console.debug/warn logger to all events
+// Automatically attaches the console logger to all events
+
+import { attachLogger } from 'threadpeace';
+attachLogger();
 ```
 
-This is equivalent to calling `attachLogger()` from `threadpeace/debug` — the same logger the debug overlay uses internally.
+The logger prints styled 🧵 Threadpeace console lines with colored pills for worker and task events. `attachLogger()` is exported from `threadpeace`, is idempotent, and replays history by default.

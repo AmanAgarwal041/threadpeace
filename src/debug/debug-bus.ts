@@ -16,6 +16,8 @@ type Listener<T extends DebugEventType> = (event: Extract<DebugEvent, { type: T 
 
 class DebugBus {
   private buckets = new Map<string, Set<Listener<DebugEventType>>>();
+  private history: DebugEvent[] = [];
+  private readonly maxHistory = 100;
 
   on<T extends DebugEventType>(type: T, listener: Listener<T>): () => void {
     let bucket = this.buckets.get(type);
@@ -32,15 +34,30 @@ class DebugBus {
   }
 
   emit(event: DebugEvent): void {
+    this.history.push(event);
+    if (this.history.length > this.maxHistory) {
+      this.history.splice(0, this.history.length - this.maxHistory);
+    }
+
     const bucket = this.buckets.get(event.type);
     if (!bucket || bucket.size === 0) return;
     for (const fn of bucket) fn(event as Extract<DebugEvent, { type: DebugEventType }>);
   }
 
+  /** Recent events emitted before a UI/logger subscribed. */
+  getHistory(): DebugEvent[] {
+    return [...this.history];
+  }
+
   /** Remove all listeners — useful in tests */
   clear(): void {
     this.buckets.clear();
+    this.history = [];
   }
 }
 
-export const debugBus = new DebugBus();
+const globalScope = globalThis as unknown as {
+  __threadpeaceDebugBus?: DebugBus;
+};
+
+export const debugBus = globalScope.__threadpeaceDebugBus ??= new DebugBus();

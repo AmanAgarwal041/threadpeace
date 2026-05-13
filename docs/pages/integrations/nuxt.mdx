@@ -1,0 +1,112 @@
+---
+title: Nuxt
+description: Use threadpeace with Nuxt 3 and GA4/GTM scripts.
+---
+
+import { Callout, Steps } from 'nextra/components';
+
+# Nuxt Integration
+
+Nuxt can use threadpeace through the generic snippet APIs. Add the bootstrap snippet to `app.head`, flush it from a client plugin, then place GA4/GTM scripts in the body as `type="threadpeace"`.
+
+<Steps>
+
+### Install
+
+```bash
+npm install threadpeace
+```
+
+### Add the bootstrap snippet and isolation headers
+
+```ts filename="nuxt.config.ts"
+import { getSnippet } from 'threadpeace/snippet';
+
+export default defineNuxtConfig({
+  app: {
+    head: {
+      script: [
+        {
+          innerHTML: getSnippet({
+            forward: ['dataLayer', 'gtag'],
+            debug: process.env.NODE_ENV === 'development',
+          }),
+        },
+      ],
+    },
+  },
+  routeRules: {
+    '/**': {
+      headers: {
+        'Cross-Origin-Opener-Policy': 'same-origin',
+        'Cross-Origin-Embedder-Policy': 'require-corp',
+      },
+    },
+  },
+});
+```
+
+### Initialize threadpeace on the client
+
+```ts filename="plugins/threadpeace.client.ts"
+import { attachLogger, mountDebugOverlay } from 'threadpeace';
+import { injectSnippet } from 'threadpeace/snippet';
+
+export default defineNuxtPlugin(() => {
+  const config = {
+    pool: { min: 1, max: 4 },
+    forward: ['dataLayer', 'gtag'],
+    debug: import.meta.dev,
+  };
+
+  injectSnippet(config);
+
+  if (import.meta.dev) {
+    attachLogger();
+    mountDebugOverlay({
+      position: 'bottom-right',
+      keyboard: 'Alt+D',
+    });
+  }
+});
+```
+
+### Add GA4/GTM scripts
+
+```vue filename="app.vue"
+<script setup lang="ts">
+useHead({
+  script: [
+    {
+      type: 'threadpeace',
+      src: 'https://www.googletagmanager.com/gtag/js?id=G-XXXX',
+      tagPosition: 'bodyClose',
+    },
+    {
+      type: 'threadpeace',
+      innerHTML: `
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){ window.dataLayer.push(arguments); }
+        gtag('js', new Date());
+        gtag('config', 'G-XXXX');
+      `,
+      tagPosition: 'bodyClose',
+    },
+  ],
+});
+</script>
+
+<template>
+  <NuxtPage />
+</template>
+```
+
+</Steps>
+
+<Callout type="info">
+  Keep the bootstrap snippet in `nuxt.config.ts` so it runs before Nuxt renders page scripts. Keep analytics scripts at `bodyClose`; threadpeace uses internal markers rather than `data-*` attributes, so the browser DOM does not pick up hydration-only attributes.
+</Callout>
+
+## Verify GA4/GTM
+
+Open DevTools, filter the Network tab for `collect`, and reload. With a real measurement ID, GA4 should send a `POST https://www.google-analytics.com/g/collect...` request shortly after page load. In development, the overlay shows worker, idle, busy, and queued state, and the console shows styled 🧵 Threadpeace event pills.

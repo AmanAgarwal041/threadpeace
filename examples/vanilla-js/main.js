@@ -1,4 +1,4 @@
-import { init, offload, task, debugBus, getPoolStats, mountDebugOverlay } from '../../dist/index.mjs';
+import { init, offload, task, debugBus, getPoolStats, mountDebugOverlay, attachLogger } from '../../dist/index.mjs';
 
 init({
   pool: { min: 1, max: 4 },
@@ -6,6 +6,8 @@ init({
   forward: ['dataLayer', 'gtag', 'fbq'],
   debug: true, // enables structured console output for every worker/task event
 });
+
+attachLogger();
 
 // Mount the live overlay panel.
 // Alt+D toggles it; the [−]/[+] button in the header also works.

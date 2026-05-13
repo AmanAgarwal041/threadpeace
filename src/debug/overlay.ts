@@ -182,7 +182,11 @@ export function mountDebugOverlay(options: OverlayOptions = {}): OverlayHandle {
   document.body.appendChild(panel);
 
   // ── Rendering ──────────────────────────────────────────────────────────────
-  const log: LogRow[] = [];
+  const log: LogRow[] = debugBus.getHistory().map((e) => ({
+    ts: Date.now(),
+    type: e.type,
+    detail: formatDetail(e),
+  }));
 
   // Last-rendered snapshots — DOM is only written when values actually change.
   let lastStatsHtml = '';
@@ -301,7 +305,7 @@ export function mountDebugOverlay(options: OverlayOptions = {}): OverlayHandle {
   // ── Initial paint ──────────────────────────────────────────────────────────
   applyState();
   if (isOpen) {
-    markDirty();
+    renderNow();
     resumeTimer();
   }
 

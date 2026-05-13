@@ -1,4 +1,6 @@
 {
   "nextjs": "Next.js",
+  "nuxt": "Nuxt",
+  "svelte": "Svelte / SvelteKit",
   "vanilla": "Vanilla JS / Vite"
 }

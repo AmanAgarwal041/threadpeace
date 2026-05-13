@@ -10,9 +10,15 @@ const tabs = [
     code: `<!-- Before: blocks the main thread -->
 <script src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"></script>
 
-<!-- After: one attribute change -->
+<!-- After: run loader and config in a worker -->
 <script type="threadpeace"
         src="https://www.googletagmanager.com/gtag/js?id=G-XXXX">
+</script>
+<script type="threadpeace">
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){ window.dataLayer.push(arguments); }
+  gtag('js', new Date());
+  gtag('config', 'G-XXXX');
 </script>`,
   },
   {

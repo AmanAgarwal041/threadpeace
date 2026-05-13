@@ -7,10 +7,10 @@ Shows all three Next.js integration patterns: App Router, Pages Router, and a cl
 | File | Demonstrates |
 |---|---|
 | `next.config.js` | `withThreadPeace()` — adds COOP/COEP headers required for the Atomics fast path and serializes threadpeace config into `NEXT_PUBLIC_THREADPEACE_CONFIG` |
-| `app/layout.tsx` | App Router — `ThreadPeaceScript` in `<head>` + GTM offloaded via `type="threadpeace"` |
+| `app/layout.tsx` | App Router — early `ThreadPeaceScript` in `<head>` + GA4/GTM scripts offloaded from `<body>` |
 | `app/page.tsx` | Client component — `offload()` and `task()` with React state and progress |
 | `pages/_document.tsx` | Pages Router alternative — `ThreadPeaceScript` in `<Head>` |
-| `providers.tsx` | SPA / CSR-only init — `useThreadPeace` hook for apps that skip `_document` or `layout` |
+| `providers.tsx` | Client runtime init — `useThreadPeace`, debug overlay, and styled 🧵 console logger |
 
 ## Prerequisites
 
@@ -35,6 +35,8 @@ npm run dev
 
 `withThreadPeace()` in `next.config.js` automatically adds the COOP/COEP headers, so the Atomics fast path is active with no extra server config.
 
+To verify the GA4/GTM worker path, open DevTools, filter the Network tab for `collect`, and reload. A real measurement ID should produce a `POST https://www.google-analytics.com/g/collect...` request shortly after page load. In development, the floating debug overlay should show workers, idle/busy counts, queued work, and recent events; the console should include styled 🧵 Threadpeace event pills.
+
 ## Switching between App Router and Pages Router
 
 The example ships with both patterns side by side. By default Next.js routes from `app/` take priority.
@@ -57,4 +59,4 @@ export default function Layout({ children }) {
 }
 ```
 
-`useThreadPeace` calls `injectSnippet()` once on mount and is a no-op on the server.
+`useThreadPeace` calls `injectSnippet()` once on mount and is a no-op on the server. The example keeps `type="threadpeace"` analytics scripts in `<body>` after the app tree, and threadpeace uses internal markers rather than `data-*` attributes, avoiding React hydration warnings such as `Extra attributes from the server: data-tp-queued`.

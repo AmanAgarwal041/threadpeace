@@ -48,25 +48,25 @@ import { injectSnippet } from 'threadpeace/snippet';
 injectSnippet({ forward: ['dataLayer', 'gtag', 'fbq'] });
 ```
 
-**Step 2 — Change `type` on your scripts**
+**Step 2 — Change `type` on your GA scripts**
 
 ```html
 <!-- Before -->
 <script src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"></script>
 
-<!-- After — just change the type attribute -->
+<!-- After — the external loader runs in a worker -->
 <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"></script>
 
-<!-- Inline scripts work too -->
+<!-- Keep the inline config, also as type="threadpeace" -->
 <script type="threadpeace">
   window.dataLayer = window.dataLayer || [];
-  function gtag(){ dataLayer.push(arguments); }
+  function gtag(){ window.dataLayer.push(arguments); }
   gtag('js', new Date());
   gtag('config', 'G-XXXX');
 </script>
 ```
 
-That's it — GTM, GA, Amplitude, TikTok Pixel, and most other analytics scripts work with just this change.
+That's it — GA4 should send a worker-backed `POST https://www.google-analytics.com/g/collect...` request shortly after load. GTM, Amplitude, TikTok Pixel, and most other analytics scripts follow the same pattern.
 
   </Tab>
   <Tab>
@@ -137,31 +137,58 @@ module.exports = withThreadPeace(
 
 This automatically adds the `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy` headers needed for `SharedArrayBuffer` / Atomics.
 
-**Step 3 — Add the bootstrap script to layout**
+**Step 3 — Add the bootstrap script and analytics scripts**
 
 ```tsx filename="app/layout.tsx"
 import { ThreadPeaceScript } from 'threadpeace/next';
+import { Providers } from './providers';
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <head>
-        <ThreadPeaceScript forward={['dataLayer', 'gtag', 'fbq']} />
-        <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX" />
+        <ThreadPeaceScript forward={['dataLayer', 'gtag']} />
       </head>
-      <body>{children}</body>
+      <body>
+        <Providers>{children}</Providers>
+        <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX" />
+        <script type="threadpeace">{`
+          window.dataLayer = window.dataLayer || [];
+          function gtag(){ window.dataLayer.push(arguments); }
+          gtag('js', new Date());
+          gtag('config', 'G-XXXX');
+        `}</script>
+      </body>
     </html>
   );
 }
 ```
 
-**Step 4 — Use `offload()` in a Client Component**
+Threadpeace tracks queued scripts with internal markers rather than `data-*` attributes, so this pattern avoids React hydration warnings such as `Extra attributes from the server: data-tp-queued`.
+
+**Step 4 — Initialize the client runtime**
+
+```tsx filename="app/providers.tsx"
+'use client';
+
+import { useThreadPeace } from 'threadpeace/next/client';
+
+export function Providers({ children }: { children: React.ReactNode }) {
+  useThreadPeace({
+    pool: { min: 1, max: 4 },
+    forward: ['dataLayer', 'gtag'],
+    debug: process.env.NODE_ENV === 'development',
+  });
+
+  return <>{children}</>;
+}
+```
+
+**Step 5 — Use `offload()` in a Client Component**
 
 ```tsx filename="app/page.tsx"
 'use client';
-import { init, offload } from 'threadpeace';
-
-init({ pool: { min: 1, max: 4 } });
+import { offload } from 'threadpeace';
 
 const processData = offload((data: number[]) => data.reduce((a, b) => a + b, 0));
 
