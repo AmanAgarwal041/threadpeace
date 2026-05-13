@@ -7,6 +7,7 @@ export { report, isWorker } from './workers/worker-api.js';
 export { debugBus } from './debug/debug-bus.js';
 export { getPoolStats } from './debug/stats.js';
 export { mountDebugOverlay } from './debug/overlay.js';
+export { attachLogger } from './debug/logger.js';
 
 export type {
   ThreadpeaceConfig,

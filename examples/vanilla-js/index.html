@@ -15,10 +15,11 @@
     injectSnippet({ forward: ['dataLayer', 'gtag', 'fbq'] });
   </script>
 
-  <!-- Step 2: Add type="threadpeace" — the only change needed to offload a script -->
+  <!-- Step 2: Add type="threadpeace" to the external GA4/GTM loader and inline config -->
+  <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXXXX"></script>
   <script type="threadpeace">
     window.dataLayer = window.dataLayer || [];
-    function gtag() { dataLayer.push(arguments); }
+    function gtag() { window.dataLayer.push(arguments); }
     gtag('js', new Date());
     gtag('config', 'G-XXXXXXXXXXXX');
   </script>

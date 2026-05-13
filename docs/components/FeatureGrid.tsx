@@ -3,7 +3,7 @@ const features = [
     icon: '⚡',
     bg: 'rgba(99,102,241,0.15)',
     title: 'Script Offloading',
-    desc: 'Move any third-party script (GTM, GA, Amplitude, FB Pixel) off the main thread with a single attribute change.',
+    desc: 'Move GA4, GTM, Amplitude, and pixels off the main thread with worker-backed script execution.',
   },
   {
     icon: '🔁',

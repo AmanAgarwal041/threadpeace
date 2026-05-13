@@ -1,48 +1,52 @@
 ---
 title: Script Offloading
-description: Move third-party scripts off the main thread with a single attribute change.
+description: Move GA4, GTM, and other third-party scripts off the main thread.
 ---
 
 import { Callout, Tabs, Tab } from 'nextra/components';
 
 # Script Offloading
 
-Move analytics, tracking, and other third-party scripts off the main thread by changing a single HTML attribute.
+Move analytics, tracking, and other third-party scripts off the main thread. For GA4/GTM, forward `dataLayer` and `gtag`, then run both the external loader and inline config as `type="threadpeace"`.
 
 ## How it works
 
-1. The threadpeace bootstrap snippet intercepts all `<script type="threadpeace">` elements using a `MutationObserver`
-2. Each script's `type` is blanked (`javascript/blocked`) so the browser won't execute it
-3. The script source (or inline content) is queued and sent to a dedicated worker
-4. Inside the worker, the script is `eval()`'d within a proxy `window` that intercepts `document`, `navigator`, `location`, and `console`
-5. DOM reads are served from a snapshot captured at worker init; writes are forwarded to the main thread
+1. The threadpeace bootstrap snippet watches for `<script type="threadpeace">` elements using a `MutationObserver`
+2. Matching scripts are queued with internal non-DOM markers, so React/Next.js hydration does not see extra `data-*` attributes
+3. External scripts are fetched by the runtime and inline scripts are read at replay time, which handles framework-rendered inline content
+4. The source is sent to a dedicated worker and executed inside a proxy `window`
+5. Worker reads for `document`, `navigator`, `location`, cookies, fetch, XHR, Image, and beacon-style transport are shimmed or forwarded as needed
 
 ## Basic usage
 
-Change the `type` attribute — nothing else:
+For GA4/GTM, use the external Google loader and the inline config script together:
 
 ```html
-<!-- Google Tag Manager -->
+<!-- Google Analytics / Google Tag Manager loader -->
 <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"></script>
 
-<!-- Amplitude -->
-<script type="threadpeace" src="https://cdn.amplitude.com/libs/analytics-browser-2.0.0-min.js.gz"></script>
-
-<!-- TikTok Pixel -->
-<script type="threadpeace" src="https://analytics.tiktok.com/i18n/pixel/events.js"></script>
-
-<!-- Inline scripts work too -->
+<!-- Inline config runs in the worker too -->
 <script type="threadpeace">
   window.dataLayer = window.dataLayer || [];
-  function gtag(){ dataLayer.push(arguments); }
+  function gtag(){ window.dataLayer.push(arguments); }
   gtag('js', new Date());
   gtag('config', 'G-XXXX');
 </script>
 ```
 
+Other third-party scripts use the same `type` change:
+
+```html
+<!-- Amplitude -->
+<script type="threadpeace" src="https://cdn.amplitude.com/libs/analytics-browser-2.0.0-min.js.gz"></script>
+
+<!-- TikTok Pixel -->
+<script type="threadpeace" src="https://analytics.tiktok.com/i18n/pixel/events.js"></script>
+```
+
 ## Bootstrap snippet
 
-The snippet must be in `<head>` before any `type="threadpeace"` scripts. It installs global stubs so calls to `gtag()`, `fbq()` etc. are queued and replayed once the worker is ready.
+The snippet must be in `<head>` before any `type="threadpeace"` scripts. It installs global stubs so calls to `gtag()`, `dataLayer.push()`, `fbq()`, etc. are queued and replayed once the worker is ready.
 
 <Tabs items={['Inline (recommended)', 'JavaScript', 'Next.js']}>
   <Tab>
@@ -51,8 +55,16 @@ The snippet must be in `<head>` before any `type="threadpeace"` scripts. It inst
   <script>
     // Copy the minified snippet from: import { getSnippet } from 'threadpeace/snippet'
   </script>
-  <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"></script>
 </head>
+<body>
+  <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"></script>
+  <script type="threadpeace">
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){ window.dataLayer.push(arguments); }
+    gtag('js', new Date());
+    gtag('config', 'G-XXXX');
+  </script>
+</body>
 ```
   </Tab>
   <Tab>
@@ -61,7 +73,7 @@ import { injectSnippet } from 'threadpeace/snippet';
 
 // Call before any type="threadpeace" scripts are in the DOM
 injectSnippet({
-  forward: ['dataLayer', 'gtag', 'fbq', 'ttq'],
+  forward: ['dataLayer', 'gtag'],
   debug: import.meta.env.DEV,
 });
 ```
@@ -74,16 +86,28 @@ export default function RootLayout({ children }) {
   return (
     <html>
       <head>
-        <ThreadPeaceScript forward={['dataLayer', 'gtag', 'fbq']} />
-        <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX" />
+        <ThreadPeaceScript forward={['dataLayer', 'gtag']} />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX" />
+        <script type="threadpeace">{`
+          window.dataLayer = window.dataLayer || [];
+          function gtag(){ window.dataLayer.push(arguments); }
+          gtag('js', new Date());
+          gtag('config', 'G-XXXX');
+        `}</script>
+      </body>
     </html>
   );
 }
 ```
   </Tab>
 </Tabs>
+
+<Callout type="info">
+  In Next.js App Router, keep `ThreadPeaceScript` in `<head>` and place analytics scripts in `<body>` after your app. threadpeace uses internal expando markers instead of `data-*` attributes, avoiding React warnings such as `Extra attributes from the server: data-tp-queued`.
+</Callout>
 
 ---
 
@@ -104,6 +128,8 @@ injectSnippet({
 ```
 
 Each name in `forward` gets a queue stub on `window`. When your code calls `gtag('event', ...)` before the worker is ready, the call is buffered and replayed automatically.
+
+For a successful GA4 page view, DevTools should show a `POST https://www.google-analytics.com/g/collect...` request. In debug mode, the console logger will show 🧵 Threadpeace script task activity around the same time.
 
 ---
 

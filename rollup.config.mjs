@@ -9,6 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isDev = process.env.NODE_ENV === 'development';
 
 const WORKER_PREFIX = 'worker:';
+const minifyPublic = () => terser({ compress: { passes: 2 }, mangle: false });
 
 function inlineWorker() {
   return {
@@ -57,7 +58,7 @@ export default defineConfig([
       inlineWorker(),
       nodeResolve(),
       typescript({ tsconfig: './tsconfig.build.json' }),
-      !isDev && terser({ compress: { passes: 2 }, mangle: true }),
+      !isDev && minifyPublic(),
     ].filter(Boolean),
     output: [
       {
@@ -80,7 +81,7 @@ export default defineConfig([
       inlineWorker(),
       nodeResolve(),
       typescript({ tsconfig: './tsconfig.build.json' }),
-      !isDev && terser(),
+      !isDev && minifyPublic(),
     ].filter(Boolean),
     output: [
       {
@@ -99,7 +100,7 @@ export default defineConfig([
       inlineWorker(),
       nodeResolve(),
       typescript({ tsconfig: './tsconfig.build.json' }),
-      !isDev && terser({ compress: { passes: 2 }, mangle: true }),
+      !isDev && minifyPublic(),
     ].filter(Boolean),
     output: [
       { file: 'dist/next.mjs', format: 'esm', sourcemap: true },
@@ -121,7 +122,7 @@ export default defineConfig([
       inlineWorker(), // resolves worker: imports from injectSnippet → executor chain
       nodeResolve(),
       typescript({ tsconfig: './tsconfig.build.json', sourceMap: false, inlineSources: false }),
-      !isDev && terser({ compress: { passes: 2 }, mangle: true }),
+      !isDev && minifyPublic(),
       // Must run AFTER terser so the string literal isn't stripped
       {
         name: 'prepend-use-client',

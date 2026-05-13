@@ -1,10 +1,12 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { mountDebugOverlay } from '../../src/debug/overlay.js';
 import { debugBus } from '../../src/debug/debug-bus.js';
+import { resetScriptStats } from '../../src/debug/stats.js';
 import { resetTaskPool } from '../../src/task/pool-singleton.js';
 
 afterEach(() => {
   debugBus.clear();
+  resetScriptStats();
   resetTaskPool();
   document.body.innerHTML = '';
 });
@@ -80,6 +82,15 @@ describe('mountDebugOverlay', () => {
     expect(btn.textContent).toBe('+');
     btn.click();
     expect(btn.textContent).toBe('−');
+    overlay.teardown();
+  });
+
+  it('renders events emitted before the overlay mounted', () => {
+    debugBus.emit({ type: 'task:queue', taskId: 'script:1:inline' });
+
+    const overlay = mountDebugOverlay();
+    expect(getPanel()!.textContent).toContain('task:queue');
+    expect(getPanel()!.textContent).toContain('script:1');
     overlay.teardown();
   });
 });

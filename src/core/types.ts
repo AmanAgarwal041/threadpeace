@@ -129,11 +129,18 @@ export interface DomResultPayload {
 export interface DomInitPayload {
   userAgent: string;
   language: string;
+  languages?: readonly string[];
+  platform?: string;
   href: string;
+  referrer?: string;
+  title?: string;
   screenWidth: number;
   screenHeight: number;
+  innerWidth?: number;
+  innerHeight?: number;
   devicePixelRatio: number;
   cookie: string;
+  forward?: string[];
 }
 
 // ─── Re-export WorkerError (class defined in errors.ts) ───────────────────────

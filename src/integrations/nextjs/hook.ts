@@ -11,10 +11,10 @@ import { injectSnippet } from '../../scripts/snippet.js';
  *
  * @example
  * 'use client';
- * import { useThreadPeace } from 'threadpeace/next';
+ * import { useThreadPeace } from 'threadpeace/next/client';
  *
  * export function Providers({ children }) {
- *   useThreadPeace({ forward: ['dataLayer.push'] });
+ *   useThreadPeace({ forward: ['dataLayer', 'gtag'] });
  *   return <>{children}</>;
  * }
  */

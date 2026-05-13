@@ -29,7 +29,7 @@ npm install threadpeace
 
 ## Quick start
 
-### Script offloading — one attribute change
+### Script offloading — GA4/GTM in a worker
 
 ```html
 <!-- Before -->
@@ -39,11 +39,22 @@ npm install threadpeace
 <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX"></script>
 ```
 
-Add the bootstrap snippet to `<head>` before your scripts:
+Add the bootstrap snippet before any `type="threadpeace"` scripts. For GA4, forward `dataLayer` and `gtag`:
 
 ```ts
 import { injectSnippet } from 'threadpeace/snippet';
-injectSnippet({ forward: ['dataLayer', 'gtag', 'fbq'] });
+injectSnippet({ forward: ['dataLayer', 'gtag'] });
+```
+
+Then keep the normal GA config script, but run it as `type="threadpeace"` too:
+
+```html
+<script type="threadpeace">
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){ window.dataLayer.push(arguments); }
+  gtag('js', new Date());
+  gtag('config', 'G-XXXX');
+</script>
 ```
 
 ### Function offloading
@@ -85,6 +96,17 @@ handle.cancel(); // safe to call at any time
 
 // Or just await:
 const result = await handle;
+```
+
+### Debug overlay + console logger
+
+```ts
+import { attachLogger, mountDebugOverlay } from 'threadpeace';
+
+if (import.meta.env.DEV) {
+  mountDebugOverlay({ position: 'bottom-right', keyboard: 'Alt+D' });
+  attachLogger(); // logs styled 🧵 Threadpeace event pills to DevTools
+}
 ```
 
 ---
@@ -139,19 +161,42 @@ module.exports = withThreadPeace({}, { forward: ['dataLayer', 'gtag', 'fbq'] });
 ```tsx
 // app/layout.tsx
 import { ThreadPeaceScript } from 'threadpeace/next';
+import { Providers } from './providers';
 
 export default function RootLayout({ children }) {
   return (
     <html>
       <head>
-        <ThreadPeaceScript forward={['dataLayer', 'gtag', 'fbq']} />
-        <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX" />
+        <ThreadPeaceScript forward={['dataLayer', 'gtag']} />
       </head>
-      <body>{children}</body>
+      <body>
+        <Providers>{children}</Providers>
+        <script type="threadpeace" src="https://www.googletagmanager.com/gtag/js?id=G-XXXX" />
+        <script type="threadpeace">{`
+          window.dataLayer = window.dataLayer || [];
+          function gtag(){ window.dataLayer.push(arguments); }
+          gtag('js', new Date());
+          gtag('config', 'G-XXXX');
+        `}</script>
+      </body>
     </html>
   );
 }
 ```
+
+```tsx
+// app/providers.tsx
+'use client';
+
+import { useThreadPeace } from 'threadpeace/next/client';
+
+export function Providers({ children }) {
+  useThreadPeace({ forward: ['dataLayer', 'gtag'] });
+  return <>{children}</>;
+}
+```
+
+Place `ThreadPeaceScript` in `<head>`, but place the `type="threadpeace"` analytics scripts in `<body>` after your app. The snippet uses non-DOM markers, so it does not add `data-*` attributes that would trigger React hydration warnings.
 
 ---
 
@@ -159,8 +204,9 @@ export default function RootLayout({ children }) {
 
 | Import | Contents |
 |---|---|
-| `threadpeace` | `init`, `offload`, `task`, `module`, `debugBus`, `getPoolStats`, `mountDebugOverlay` |
-| `threadpeace/next` | `withThreadPeace`, `ThreadPeaceScript`, `useThreadPeace` |
+| `threadpeace` | `init`, `offload`, `task`, `module`, `debugBus`, `getPoolStats`, `mountDebugOverlay`, `attachLogger` |
+| `threadpeace/next` | `withThreadPeace`, `ThreadPeaceScript` |
+| `threadpeace/next/client` | `useThreadPeace` |
 | `threadpeace/snippet` | `getSnippet`, `injectSnippet` |
 
 ---
@@ -175,6 +221,8 @@ Full docs at **[threadpeace.amanagarwal.xyz](https://threadpeace.amanagarwal.xyz
 - [Task Events & Progress](https://threadpeace.amanagarwal.xyz/features/task-events)
 - [Debug Overlay](https://threadpeace.amanagarwal.xyz/debug/overlay)
 - [Next.js Integration](https://threadpeace.amanagarwal.xyz/integrations/nextjs)
+- [Nuxt Integration](https://threadpeace.amanagarwal.xyz/integrations/nuxt)
+- [Svelte / SvelteKit Integration](https://threadpeace.amanagarwal.xyz/integrations/svelte)
 - [Comparison](https://threadpeace.amanagarwal.xyz/comparison)
 
 ---

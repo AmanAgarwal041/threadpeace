@@ -1,4 +1,5 @@
 import { ThreadPeaceScript } from 'threadpeace/next';
+import { Providers } from '../providers';
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -8,9 +9,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ThreadPeaceScript forward={['dataLayer', 'gtag', 'fbq']} />
       </head>
       <body>
-        {children}
+        <Providers>{children}</Providers>
 
-        {/* GTM — only the type attribute changes */}
+        {/* GA4/GTM loader — runs in a worker */}
         <script
           type="threadpeace"
           src="https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXXXX"
@@ -19,7 +20,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* Inline gtag config — runs in worker alongside GTM */}
         <script type="threadpeace">{`
           window.dataLayer = window.dataLayer || [];
-          function gtag(){ dataLayer.push(arguments); }
+          function gtag(){ window.dataLayer.push(arguments); }
           gtag('js', new Date());
           gtag('config', 'G-XXXXXXXXXXXX');
         `}</script>

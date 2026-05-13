@@ -7,7 +7,7 @@ import { Callout } from 'nextra/components';
 
 # Debug Overlay
 
-`mountDebugOverlay()` adds a floating panel to your page showing real-time pool stats and a log of recent task/worker events.
+`mountDebugOverlay()` adds a floating panel to your page showing real-time worker stats and a log of recent task events.
 
 ## Mounting
 
@@ -31,14 +31,20 @@ The panel shows two sections:
 workers: 3   idle: 1   busy: 2   queued: 0
 ```
 
+The stats include both function/task workers and script-offloading workers, so GA4/GTM worker activity changes the same worker, idle, busy, and queued counters.
+
 **Event log** — most recent events, newest at top:
 ```
 14:23:01  worker:acquire      worker=a1b2c3d4 task=e5f6g7h8
 14:23:01  task:run            id=e5f6g7h8 on=a1b2c3d4
+14:23:01  task:queue          id=script:1:https://www.googletagmanager.com/gtag/js?id=G-XXXX
 14:23:02  task:progress       id=e5f6g7h8 75%
 14:23:02  task:complete       id=e5f6g7h8 342ms
+14:23:02  task:complete       id=script:1:https://www.googletagmanager.com/gtag/js?id=G-XXXX 284ms
 14:23:02  worker:release      id=a1b2c3d4
 ```
+
+Script-offloading work is reported as normal task events with `taskId` values prefixed by `script:`. The overlay replays recent debug history on mount, so early page-load events are visible even when your React devtools component mounts after the GA4/GTM scripts have already started.
 
 ## Controlling the panel
 
@@ -66,13 +72,14 @@ mountDebugOverlay({ keyboard: false });         // disabled
 ```tsx
 'use client';
 import { useEffect, useRef } from 'react';
-import { mountDebugOverlay } from 'threadpeace';
+import { attachLogger, mountDebugOverlay } from 'threadpeace';
 import type { OverlayHandle } from 'threadpeace';
 
 export function DevTools() {
   const overlayRef = useRef<OverlayHandle | null>(null);
 
   useEffect(() => {
+    attachLogger();
     overlayRef.current = mountDebugOverlay({
       position: 'bottom-right',
       keyboard: 'Alt+D',
@@ -90,6 +97,8 @@ export function DevTools() {
 // Only render in development
 export default process.env.NODE_ENV === 'development' ? DevTools : () => null;
 ```
+
+`attachLogger()` adds styled 🧵 Threadpeace console logs with colored event pills for worker and task events. It uses the same debug history as the overlay and is safe to call more than once.
 
 ## Performance characteristics
 

@@ -58,4 +58,30 @@ describe('debugBus', () => {
     debugBus.emit({ type: 'worker:terminate', workerId: 'w1' });
     expect(fn).not.toHaveBeenCalled();
   });
+
+  it('keeps recent event history for late subscribers', () => {
+    debugBus.emit({ type: 'task:queue', taskId: 'script:1:inline' });
+    debugBus.emit({
+      type: 'task:complete',
+      taskId: 'script:1:inline',
+      workerId: 'script_worker',
+      durationMs: 12,
+    });
+
+    expect(debugBus.getHistory()).toEqual([
+      { type: 'task:queue', taskId: 'script:1:inline' },
+      {
+        type: 'task:complete',
+        taskId: 'script:1:inline',
+        workerId: 'script_worker',
+        durationMs: 12,
+      },
+    ]);
+  });
+
+  it('clear() removes event history', () => {
+    debugBus.emit({ type: 'task:queue', taskId: 't1' });
+    debugBus.clear();
+    expect(debugBus.getHistory()).toEqual([]);
+  });
 });

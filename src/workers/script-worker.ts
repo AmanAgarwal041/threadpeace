@@ -32,6 +32,7 @@ self.onmessage = async (e: MessageEvent) => {
   if (env.type === 'TASK_RUN') {
     // Run an inline or remote script
     const { fnSource } = env.payload as { taskId: string; fnSource: string; args: unknown[] };
+    const taskId = (env.payload as { taskId?: string }).taskId ?? env.taskId ?? env.id;
     if (!workerGlobal) return;
 
     try {
@@ -39,7 +40,22 @@ self.onmessage = async (e: MessageEvent) => {
       // eslint-disable-next-line no-new-func
       const wrapped = new Function('__global__', `with(__global__) { ${fnSource} }`);
       await wrapped(workerGlobal.context);
+      const response: Envelope = {
+        type: 'TASK_RESULT',
+        id: uid(),
+        taskId,
+        payload: { taskId, result: undefined },
+      };
+      self.postMessage(response);
     } catch (err: unknown) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      const response: Envelope = {
+        type: 'TASK_ERROR',
+        id: uid(),
+        taskId,
+        payload: { taskId, message: error.message, stack: error.stack },
+      };
+      self.postMessage(response);
       console.error('[threadpeace:script-worker]', err);
     }
     return;
